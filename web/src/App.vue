@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Activity, ChevronDown, KeyRound, Link2, LogOut, Moon, Sun } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { homeFor } from './router'
-import { isAdmin, logout, restoreSession, user } from './api/client'
+import { isAdmin, isLeader, logout, restoreSession, user } from './api/client'
 import { firstLetter, roles } from './shared/format'
 import { teamName, version } from './shared/site'
 import { notification, useAction } from './shared/state'
@@ -116,10 +116,11 @@ watch([user, () => route.fullPath, ready], () => {
             <button class="profile-trigger" :aria-expanded="menu" aria-label="个人菜单" @click="menu = !menu">
               <span class="avatar">{{ firstLetter(user.displayName) }}</span>
               <strong>{{ user.displayName }}</strong>
+              <span v-if="isLeader" class="tag info leader">组长</span>
               <ChevronDown />
             </button>
             <div v-if="menu" class="card profile-menu">
-              <div class="identity"><strong>{{ user.displayName }}</strong><p class="hint">{{ roles[user.role] }} · {{ user.code }}</p></div>
+              <div class="identity"><strong>{{ user.displayName }}</strong><p class="hint">{{ roles[user.role] }}{{ isLeader ? ' · 组长' : '' }} · {{ user.code }}</p></div>
               <RouterLink v-if="!isAdmin" to="/accounts" @click="menu = false"><Link2 />平台账号</RouterLink>
               <RouterLink v-if="user.role === 'coach'" to="/operations" @click="menu = false"><Activity />采集状态</RouterLink>
               <button @click="menu = false; changeOpen = true"><KeyRound />修改密码</button>
@@ -161,6 +162,7 @@ nav a:focus-visible { outline-offset: -3px }
 .profile { position: relative }
 .profile-trigger { gap: 8px }
 .profile-trigger .lucide { width: 15px; color: var(--muted) }
+.leader { padding: 2px 6px }
 .profile-trigger strong { overflow: hidden; max-width: 110px; text-overflow: ellipsis; white-space: nowrap }
 .profile-menu { width: 220px; position: absolute; right: 0; top: calc(100% + 13px); padding: 6px; box-shadow: var(--shadow-float); z-index: 5 }
 .profile-menu button, .profile-menu a { display: flex; gap: 12px; align-items: center; padding: 11px 13px; border-radius: 9px; width: 100%; color: var(--secondary); font-size: 14px }

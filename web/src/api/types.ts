@@ -6,6 +6,7 @@ export interface Member {
   code: string
   displayName: string
   role: Role
+  isLeader: boolean
   archived: boolean
   mustChangePassword: boolean
 }
