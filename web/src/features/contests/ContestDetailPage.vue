@@ -11,6 +11,7 @@ import { useJob } from '../../shared/sync'
 import Feedback from '../../components/Feedback.vue'
 import Dialog from '../../components/Dialog.vue'
 import PlatformBadge from '../../components/PlatformBadge.vue'
+import SourceLink from '../../components/SourceLink.vue'
 import ImportDialog from '../../components/ImportDialog.vue'
 import AppealButton from '../reports/AppealButton.vue'
 import type { AppealKind } from '../reports/types'
@@ -126,7 +127,7 @@ async function save() {
       </div>
       <div class="summary row">
         <span class="row"><CalendarDays />{{ timestamp(c.startsAt) }} 至 {{ timestamp(c.endsAt) }}</span>
-        <span>{{ data.platform?.name ?? c.platform }}{{ c.externalKey ? ' #' + c.externalKey : '' }}</span>
+        <span class="row">{{ data.platform?.name ?? c.platform }}{{ c.externalKey ? ' #' + c.externalKey : '' }}<SourceLink :source="c" contest /></span>
         <span>{{ kinds[c.kind] }} · {{ rulesets[c.ruleset] }}</span>
         <span class="row" v-if="isCoach"><Users />出席 {{ c.present }} / 应到 {{ c.expected }}，待核 {{ c.pending }}</span>
         <span v-else>我的出勤 · {{ c.myAttendance ? statuses[c.myAttendance] : '未排期' }}</span>
@@ -174,7 +175,7 @@ async function save() {
           <tbody>
             <tr v-for="p in data.problems" :key="p.id">
               <td data-title="场内题号"><strong>{{ p.label }}</strong></td>
-              <td>{{ p.name }}</td>
+              <td><div class="row">{{ p.name }}<SourceLink :source="p" /></div></td>
               <td data-title="来源">{{ p.platform === 'local' ? '队内题' : [p.platform,p.externalKey].filter(Boolean).join(' / ') || '—' }}</td>
               <td data-title="专题">{{ p.topics?.join(' / ') || '—' }}</td>
               <td data-title="训练分层">{{ p.band || '未分层' }}</td>

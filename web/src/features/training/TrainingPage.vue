@@ -7,6 +7,7 @@ import type { Platform } from '../../api/types'
 import Dialog from '../../components/Dialog.vue'
 import Feedback from '../../components/Feedback.vue'
 import ImportDialog from '../../components/ImportDialog.vue'
+import SourceLink from '../../components/SourceLink.vue'
 import { notify, useAction, useResource } from '../../shared/state'
 import { timestamp } from '../../shared/format'
 import { activeMembers, memberList, memberName } from '../../shared/members'
@@ -148,7 +149,12 @@ watch([data, () => route.query], ([records,q]) => {
           <thead><tr><th>题目</th><th v-if="isCoach">队员</th><th>任务类型</th><th>截止时间</th><th>状态</th><th class="right">操作</th></tr></thead>
           <tbody>
             <tr v-for="t in visibleTasks" :key="t.id">
-              <td><div class="wrap"><strong>{{ t.name }}</strong><p class="mini">{{ contestOf(t)?.title ?? (source(t.platform) + ' · ' + t.externalKey) }} · 任务 #{{ t.id }}</p></div></td>
+              <td>
+                <div class="wrap">
+                  <div class="row"><strong>{{ t.name }}</strong><SourceLink :source="t" /></div>
+                  <p class="mini">{{ contestOf(t)?.title ?? (source(t.platform) + ' · ' + t.externalKey) }} · 任务 #{{ t.id }}</p>
+                </div>
+              </td>
               <td data-title="队员" v-if="isCoach">{{ identity(t.memberId) }}</td>
               <td data-title="任务类型">
                 <RouterLink v-if="t.contestId" :to="'/contests/' + t.contestId" class="text-button">{{ taskKinds[t.kind] }}</RouterLink>
@@ -169,7 +175,12 @@ watch([data, () => route.query], ([records,q]) => {
           <thead><tr><th>题目</th><th v-if="isCoach">队员</th><th>训练日期</th><th>完成情况</th><th>复核状态</th><th class="right">操作</th></tr></thead>
           <tbody>
             <tr v-for="l in visibleLogs" :key="l.id">
-              <td><div class="wrap"><strong>{{ l.name }}</strong><p class="mini">{{ source(l.platform) }} · {{ l.externalKey }}</p></div></td>
+              <td>
+                <div class="wrap">
+                  <div class="row"><strong>{{ l.name }}</strong><SourceLink :source="l" /></div>
+                  <p class="mini">{{ source(l.platform) }} · {{ l.externalKey }}</p>
+                </div>
+              </td>
               <td data-title="队员" v-if="isCoach">{{ identity(l.memberId) }}</td>
               <td data-title="训练日期">{{ l.practicedOn }}</td>
               <td data-title="完成情况">{{ l.outcome === 'solved' ? '已通过' : '尝试未过' }}</td>
@@ -188,7 +199,10 @@ watch([data, () => route.query], ([records,q]) => {
     <LogForm v-if="mode === 'edit' && !isCoach" :platforms="data.platforms" :origin="log || task" :contest-id="contestId" @saved="saved(true)" @close="close" />
     <Dialog v-if="mode === 'log' && log" :title="log.name" :caption="identity(log.memberId) + ' · ' + log.practicedOn" :busy="busy" @close="close">
       <div class="flow">
-        <p class="hint">{{ source(log.platform) }} · {{ log.externalKey }} · {{ log.outcome === 'solved' ? '已通过' : '尝试未过' }}</p>
+        <div class="row hint wrap">
+          {{ source(log.platform) }} · {{ log.externalKey }} · {{ log.outcome === 'solved' ? '已通过' : '尝试未过' }}
+          <SourceLink :source="log" />
+        </div>
         <p class="preline">{{ log.note || '未附加文字小结。' }}</p>
         <p v-if="!log.reviewed && isCoach" class="notice">复核后会纳入该队员训练记录，队员将无法直接修改。</p>
         <p v-if="saveError" class="notice error" role="alert">{{ saveError }}</p>

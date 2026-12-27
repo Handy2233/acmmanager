@@ -4,6 +4,7 @@ import { isCoach, post, put } from '../../api/client'
 import { timestamp } from '../../shared/format'
 import { notify, useAction } from '../../shared/state'
 import Dialog from '../../components/Dialog.vue'
+import SourceLink from '../../components/SourceLink.vue'
 import AppealButton from '../reports/AppealButton.vue'
 import { decisions, taskKinds, taskLabel, taskStyle, type Task } from './types'
 
@@ -39,7 +40,11 @@ function save() {
 <template>
   <Dialog :title="task.name" :caption="member + ' · ' + taskKinds[task.kind]" :busy="busy" @close="emit('close')">
     <form class="flow" @submit.prevent="save">
-      <div class="row"><span class="tag" :class="taskStyle(task)">{{ taskLabel(task) }}</span><span class="hint wrap">{{ source }} · {{ contest && task.platform === 'local' ? '任务 #' + task.id : task.externalKey }}</span></div>
+      <div class="row">
+        <span class="tag" :class="taskStyle(task)">{{ taskLabel(task) }}</span>
+        <span class="hint wrap">{{ source }} · {{ contest && task.platform === 'local' ? '任务 #' + task.id : task.externalKey }}</span>
+        <SourceLink :source="task" />
+      </div>
       <p v-if="task.topics.length || task.band" class="hint">{{ [task.band,...task.topics].filter(Boolean).join(' / ') }}</p>
       <p v-if="contest" class="hint">原比赛　{{ contest }}</p>
       <div class="hint">开始　{{ timestamp(task.opensAt) }}<br>截止　{{ timestamp(task.dueAt) }}</div>

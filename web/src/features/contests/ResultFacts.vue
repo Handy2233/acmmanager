@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import SourceLink from '../../components/SourceLink.vue'
 import { outcomes, secondsText, type ContestDetail, type Result } from './types'
 
 const props = defineProps<{ detail: ContestDetail; result?: Result }>()
@@ -37,7 +38,10 @@ const items = computed(() => {
           <tr v-for="item in items" :key="item.label">
             <td>
               <div class="wrap">
-                <strong>{{ item.label }}{{ item.problem && item.problem.name !== item.label ? ' · ' + item.problem.name : '' }}</strong>
+                <div class="row">
+                  <strong>{{ item.label }}{{ item.problem && item.problem.name !== item.label ? ' · ' + item.problem.name : '' }}</strong>
+                  <SourceLink v-if="item.problem" :source="item.problem" />
+                </div>
                 <p v-if="item.problem?.topics?.length" class="hint">{{ item.problem.topics.join(' / ') }}</p>
               </div>
             </td>
