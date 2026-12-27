@@ -8,7 +8,7 @@ import Dialog from '../../components/Dialog.vue'
 import { useResource } from '../../shared/state'
 import { timestamp } from '../../shared/format'
 import ContestTable from '../contests/ContestTable.vue'
-import type { Contest } from '../contests/types'
+import { myContest, needsReview, type Contest } from '../contests/types'
 import { readyForReview, type Task, type TrainingLog } from '../training/types'
 import { comparablePeriods, lastDays, previousPeriod, rangeQuery, rangeText, rateText, type Growth, type Overview } from './types'
 import RangeControls from './RangeControls.vue'
@@ -89,7 +89,8 @@ const actions = computed(() => {
   const active = stats.value && 'members' in stats.value ? new Set(stats.value.members.map(m => m.memberId)) : null
   const tasks = data.tasks.filter(t => (!active || active.has(t.memberId)) && (!t.contestId || confirmed.has(t.contestId)))
   const now = Date.now()
-  const upcoming = events.filter(c => c.phase === 'scheduled' && Date.parse(c.startsAt) > now)
+  const upcoming = events.filter(c => c.phase === 'scheduled' && Date.parse(c.startsAt) > now &&
+    (isCoach.value ? c.expected > 0 : !!c.myAttendance && c.myAttendance !== 'excused'))
   const queue: Array<{title:string; sub:string; note:string; icon:typeof Link2; to:string; date?:number; hot?:boolean}> = []
   if (isCoach.value) {
     const unchecked = events.filter(c => c.pending > 0 && c.phase !== 'cancelled' && Date.parse(c.endsAt) <= now)
@@ -112,7 +113,7 @@ const actions = computed(() => {
       title:'复核训练小结',icon:BookOpenCheck,note:logs.length + ' 份',
       sub:'记录已核实的训练情况',to:'/training?tab=logs&pending=1',
     })
-    const unfinished = events.filter(c => c.phase !== 'final' && c.phase !== 'cancelled' && Date.parse(c.endsAt) <= now)
+    const unfinished = events.filter(needsReview)
     if (unfinished.length) queue.push({
       title:'核对比赛成绩',icon:Trophy,note:unfinished.length + ' 场',
       sub:unfinished[0].title,to:'/contests/' + unfinished[0].id,
@@ -134,6 +135,7 @@ const actions = computed(() => {
   return queue.slice(0,3)
 })
 const recent = computed(() => (board.data.value ?? []).filter(c => {
+  if (isCoach.value ? c.discovered && !c.expected && !c.resultCount && !c.collection?.matched : !myContest(c)) return false
   const date = timestamp(c.endsAt).slice(0,10)
   return c.phase !== 'cancelled' && date >= period.value.from && date < period.value.until && Date.parse(c.endsAt) <= Date.now()
 }).sort((a,b) => Date.parse(b.endsAt) - Date.parse(a.endsAt)).slice(0,3))
@@ -151,7 +153,7 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
       <div class="steps">
         <div><strong>01　登记队员</strong><p class="hint">分配队内编号和初始密码。首次登录时请队员更改密码。</p></div>
         <div><strong>02　核验平台账号</strong><p class="hint">按队内编号核对队员与平台身份，避免成绩错绑。</p></div>
-        <div><strong>03　创建首场训练赛</strong><p class="hint">锁定应到名单。赛后可按平台能力同步或导入核实的成绩。</p></div>
+        <div><RouterLink to="/contests" class="green"><strong>03　浏览训练赛程 →</strong></RouterLink><p class="hint">牛客和 Codeforces 赛事自动同步。按需设置应到名单，赛后核对成绩。</p></div>
       </div>
     </section>
     <Feedback v-if="current.loading.value || current.error.value" :loading="current.loading.value" :error="current.error.value" @retry="current.reload" />

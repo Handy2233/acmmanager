@@ -20,6 +20,7 @@ export interface Platform {
   bindAccount: boolean
   syncSubmissions: boolean
   syncStandings: boolean
+  discoverContests: boolean
   importKinds: ImportKind[]
 }
 export interface Account {

@@ -6,12 +6,35 @@ export const phases = { scheduled: '已排期', provisional: '待定榜', final:
 export const statuses = { unknown: '待核', present: '出席', absent: '缺席', excused: '请假' }
 export const outcomes = { solved: '赛内通过', attempted: '尝试未过', untried: '未尝试', unknown: '未知' }
 
+export interface ContestFeed {
+  platform: string
+  enabled: boolean
+  intervalSeconds: number
+  checkedAt: string | null
+  syncedAt: string | null
+  eventCount: number
+  error: string
+  refreshing: boolean
+}
+
+interface Collection {
+  attemptedAt: string | null
+  fetchedAt: string | null
+  matched: number
+  limited: boolean
+  notice: string
+  error: string
+}
+
 export interface Contest {
   id: Id
   eventKey: string
   title: string
   platform: string
   externalKey: string
+  discovered: boolean
+  series: string
+  collection?: Collection
   format: 'solo'
   kind: keyof typeof kinds
   ruleset: keyof typeof rulesets
@@ -72,11 +95,35 @@ export interface ContestDetail {
   attendance: Attendance[]
 }
 
-export function displayPhase(c: Contest) {
+export function currentPhase(c: Contest) {
   if (c.phase === 'scheduled' && Date.parse(c.startsAt) <= Date.now()) {
-    return Date.parse(c.endsAt) > Date.now() ? '进行中' : phases.provisional
+    return Date.parse(c.endsAt) > Date.now() ? 'live' : 'provisional'
   }
-  return phases[c.phase]
+  return c.phase
+}
+
+export function displayPhase(c: Contest) {
+  const phase = currentPhase(c)
+  return phase === 'live' ? '进行中' : phases[phase]
+}
+
+export function myContest(c: Contest) {
+  return !!c.myAttendance || (c.phase === 'final' && !!c.myResult)
+}
+
+export function collected(c: Contest) {
+  const s = c.collection
+  return !!s?.fetchedAt && !s.error && (!s.attemptedAt || Date.parse(s.attemptedAt) <= Date.parse(s.fetchedAt))
+}
+
+export function needsReview(c: Contest) {
+  return currentPhase(c) === 'provisional' && Date.parse(c.endsAt) <= Date.now() &&
+    (!c.discovered || c.expected > 0 || c.resultCount > 0 || (collected(c) && !!c.collection?.matched))
+}
+
+// A participant may have a verified result without being on the attendance list.
+export function participantIds(detail: ContestDetail) {
+  return new Set([...detail.attendance, ...detail.results].map(row => row.memberId))
 }
 
 export function secondsText(n: number | null | undefined) {

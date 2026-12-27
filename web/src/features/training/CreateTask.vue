@@ -7,7 +7,7 @@ import { asTimestamp, shanghaiInput, splitTags } from '../../shared/format'
 import MemberPicker from '../../components/MemberPicker.vue'
 import Feedback from '../../components/Feedback.vue'
 import Dialog from '../../components/Dialog.vue'
-import type { Contest, ContestDetail } from '../contests/types'
+import { participantIds, type Contest, type ContestDetail } from '../contests/types'
 import { taskKinds, type Task } from './types'
 
 const props = defineProps<{
@@ -42,7 +42,7 @@ const roster = computed(() => {
   if (kind.value === 'practice') return props.members
   const label = problem.value?.label
   if (!detail.value || !label) return []
-  const ids = new Set(detail.value.attendance.map(a => a.memberId))
+  const ids = participantIds(detail.value)
   for (const r of detail.value.results) {
     if (r.cells.some(c => c.label === label && c.outcome === 'solved')) ids.delete(r.memberId)
   }

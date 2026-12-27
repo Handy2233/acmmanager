@@ -7,7 +7,7 @@ import Feedback from '../../components/Feedback.vue'
 import MemberPicker from '../../components/MemberPicker.vue'
 import { timestamp } from '../../shared/format'
 import { notify, useAction, useResource } from '../../shared/state'
-import { displayPhase, type Contest, type ContestDetail } from '../contests/types'
+import { displayPhase, participantIds, type Contest, type ContestDetail } from '../contests/types'
 
 const props = defineProps<{ contests: Contest[]; members: Member[] }>()
 const emit = defineEmits<{ close: []; created: [id: Id] }>()
@@ -23,8 +23,8 @@ const { data, error: scopeError, loading, reload } = useResource(async signal =>
   const ids = [...rounds.value]
   for (const id of ids) {
     if (rosterCache.has(id)) continue
-    const { attendance } = await get<ContestDetail>('/contests/' + id, signal)
-    rosterCache.set(id, new Set(attendance.map(a => a.memberId)))
+    const detail = await get<ContestDetail>('/contests/' + id, signal)
+    rosterCache.set(id, participantIds(detail))
   }
   return props.members.filter(m => ids.every(id => rosterCache.get(id)?.has(m.id)))
 },[rounds])
@@ -62,10 +62,10 @@ function create() {
           <span class="tag">{{ displayPhase(event) }}</span>
         </label>
       </div>
-      <p v-else class="notice">请先创建非虚拟的个人训练赛。</p>
+      <p v-else class="notice">暂无可用的非虚拟个人赛。</p>
       <template v-if="rounds.length">
         <Feedback v-if="loading || scopeError" :loading="loading" :error="scopeError" @retry="reload" />
-        <MemberPicker v-else-if="data?.length" v-model="selected" :members="data" title="各场共同应到的候选人" />
+        <MemberPicker v-else-if="data?.length" v-model="selected" :members="data" title="每场均有应到安排或成绩的候选人" />
         <p v-else class="notice warn">所有指定场次之间没有共同的在队成员，请重新选择场次。</p>
       </template>
       <p v-if="rounds.length && rounds.length < minRounds" class="notice warn">还需选择 {{ minRounds - rounds.length }} 场个人赛。</p>
