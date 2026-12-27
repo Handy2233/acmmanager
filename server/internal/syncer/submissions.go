@@ -82,8 +82,10 @@ func (s *Service) savePage(ctx context.Context, j job, expected source, page pla
 		}
 	}
 	if page.NextPage == "" {
+		// A successful scan also covers days with zero submissions. Preserve
+		// that earlier boundary when a later scan is empty or finds a first AC.
 		_, err = tx.Exec(ctx, `UPDATE oj_account SET sync_cursor=jsonb_build_object('checkpoint',$2::text),
-            covered_from=LEAST((SELECT min(submitted_at) FROM submission WHERE account_id=$1),$3),
+            covered_from=LEAST(covered_from,(SELECT min(submitted_at) FROM submission WHERE account_id=$1),$3),
             covered_until=$3 WHERE id=$1`, j.target.ID, page.Checkpoint, started)
 		if err != nil {
 			return 0, err
