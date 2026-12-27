@@ -29,13 +29,13 @@ release: web
 	out="$$work/$(BUNDLE)"; \
 	mkdir -p "$$out/bin" "$$out/db/migrations" "$$out/web/dist/assets" "$$out/deploy" "$$out/api"; \
 	(cd server && CGO_ENABLED=0 GOOS=linux GOARCH=$(RELEASE_ARCH) $(GO) build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$$out/bin/acm" ./cmd/acm); \
-	cp db/schema.sql db/metrics.sql "$$out/db/"; \
-	cp db/migrations/*.sql "$$out/db/migrations/"; \
-	cp web/dist/index.html web/dist/mark.svg "$$out/web/dist/"; \
-	cp web/dist/assets/*.js web/dist/assets/*.css "$$out/web/dist/assets/"; \
-	cp deploy/acm-manager.env.example deploy/acm-manager.service "$$out/deploy/"; \
-	cp api/openapi.yaml "$$out/api/"; \
-	cp deploy/INSTALL.md "$$out/README.md"; \
+	install -m 0644 db/schema.sql db/metrics.sql "$$out/db/"; \
+	install -m 0644 db/migrations/*.sql "$$out/db/migrations/"; \
+	install -m 0644 web/dist/index.html web/dist/mark.svg "$$out/web/dist/"; \
+	install -m 0644 web/dist/assets/*.js web/dist/assets/*.css "$$out/web/dist/assets/"; \
+	install -m 0644 deploy/acm-manager.env.example deploy/acm-manager.service "$$out/deploy/"; \
+	install -m 0644 api/openapi.yaml "$$out/api/"; \
+	install -m 0644 deploy/INSTALL.md "$$out/README.md"; \
 	(cd "$$work" && tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -cf bundle.tar "$(BUNDLE)" && \
 	  gzip -n -c bundle.tar > "$(BUNDLE).tar.gz" && sha256sum "$(BUNDLE).tar.gz" > "$(BUNDLE).tar.gz.sha256"); \
 	mv "$$work/$(BUNDLE).tar.gz" "$$work/$(BUNDLE).tar.gz.sha256" dist/; \
