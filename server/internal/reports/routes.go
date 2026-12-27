@@ -23,6 +23,8 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	mux.HandleFunc("GET /api/v1/reports", s.reports)
 	mux.HandleFunc("GET /api/v1/reports/{id}", s.reports)
 	mux.HandleFunc("POST /api/v1/reports", httpx.RequireCoach(s.publish))
+	mux.HandleFunc("POST /api/v1/reports/batch/preview", httpx.RequireCoach(s.previewBatch))
+	mux.HandleFunc("POST /api/v1/reports/batch/confirm", httpx.RequireCoach(s.confirmBatch))
 	mux.HandleFunc("GET /api/v1/appeals", s.appeals)
 	mux.HandleFunc("POST /api/v1/appeals", s.requestCorrection)
 	mux.HandleFunc("POST /api/v1/appeals/{id}/resolve", httpx.RequireCoach(s.resolve))
