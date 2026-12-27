@@ -89,8 +89,9 @@ const actions = computed(() => {
   const data = todo.data.value
   if (!data) return []
   const events = board.data.value ?? []
-  const cancelled = new Set(events.filter(c => c.phase === 'cancelled').map(c => c.id))
-  const tasks = data.tasks.filter(t => !t.contestId || !cancelled.has(t.contestId))
+  const confirmed = new Set(events.filter(c => c.phase === 'final').map(c => c.id))
+  const active = stats.value && 'members' in stats.value ? new Set(stats.value.members.map(m => m.memberId)) : null
+  const tasks = data.tasks.filter(t => (!active || active.has(t.memberId)) && (!t.contestId || confirmed.has(t.contestId)))
   const now = Date.now()
   const upcoming = events.filter(c => c.phase === 'scheduled' && Date.parse(c.startsAt) > now)
   const queue: Array<{title:string; sub:string; note:string; icon:typeof Link2; to:string; date?:number; hot?:boolean}> = []

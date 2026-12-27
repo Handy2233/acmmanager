@@ -34,13 +34,20 @@ const names = computed(() => new Map(data.value?.members.map(m => [m.id,memberNa
 const identity = (id: string) => names.value.get(id) ?? '队员 #' + id
 const source = (key: string) => data.value?.platforms.find(p => p.code === key)?.name ?? key
 const contestById = computed(() => new Map(data.value?.contests.map(c => [c.id,c])))
+const archivedIds = computed(() => new Set(data.value?.members.filter(m => m.archived).map(m => m.id)))
 const contestOf = (t: Task) => t.contestId ? contestById.value.get(t.contestId) : undefined
-const cancelled = (t: Task) => contestOf(t)?.phase === 'cancelled'
+function blocked(t: Task) {
+  if (archivedIds.value.has(t.memberId)) return '账号已停用'
+  if (!t.contestId) return ''
+  const phase = contestOf(t)?.phase
+  if (phase === 'cancelled') return '比赛已取消'
+  return phase === 'final' ? '' : '等待比赛定榜'
+}
 const importPlatform = computed(() => data.value?.platforms.find(p => p.code === 'local' && p.importKinds.includes('tasks')))
 const taskCSV = computed(() => {
   const tasks = data.value?.tasks ?? []
   const codes = new Map(data.value?.members.filter(m => !m.archived).map(m => [m.id,m.code]))
-  return tasks.filter(t => !cancelled(t) && t.decision === 'unknown' && codes.has(t.memberId))
+  return tasks.filter(t => !blocked(t) && t.decision === 'unknown' && codes.has(t.memberId))
     .map(t => [t.id,codes.get(t.memberId)!, '', ''])
 })
 function matches(item: Task | TrainingLog) {
@@ -49,7 +56,7 @@ function matches(item: Task | TrainingLog) {
     .some(s => s.toLowerCase().includes(text.value.trim().toLowerCase()))
 }
 const visibleTasks = computed(() => (data.value?.tasks ?? []).filter(t =>
-  matches(t) && (!pending.value || (!cancelled(t) && (isCoach.value ? readyForReview(t) : t.decision === 'unknown'))),
+  matches(t) && (!pending.value || (!blocked(t) && (isCoach.value ? readyForReview(t) : t.decision === 'unknown'))),
 ))
 const visibleLogs = computed(() => (data.value?.logs ?? []).filter(l => matches(l) && (!pending.value || !l.reviewed)))
 const mode = ref<'new'|'import'|'task'|'log'|'edit'>()
@@ -148,8 +155,8 @@ watch([data, () => route.query], ([records,q]) => {
                 <span v-else>{{ taskKinds[t.kind] }}</span>
               </td>
               <td data-title="截止时间" class="nowrap">{{ timestamp(t.dueAt) }}</td>
-              <td data-title="状态"><span class="tag" :class="cancelled(t) ? '' : taskStyle(t)">{{ cancelled(t) ? '比赛已取消' : taskLabel(t) }}</span></td>
-              <td class="action-cell"><button class="text-button" @click="openTask(t)">{{ !cancelled(t) && t.decision === 'unknown' ? (isCoach ? '核验任务' : '查看 / 提交') : '查看任务' }}</button></td>
+              <td data-title="状态"><span class="tag" :class="blocked(t) ? '' : taskStyle(t)">{{ blocked(t) || taskLabel(t) }}</span></td>
+              <td class="action-cell"><button class="text-button" @click="openTask(t)">{{ !blocked(t) && t.decision === 'unknown' ? (isCoach ? '核验任务' : '查看 / 提交') : '查看任务' }}</button></td>
             </tr>
           </tbody>
         </table>
@@ -177,7 +184,7 @@ watch([data, () => route.query], ([records,q]) => {
     <CreateTask v-if="mode === 'new' && isCoach" :platforms="data.platforms" :members="activeMembers(data.members)"
       :tasks="data.tasks" :contests="data.contests" :contest-id="contestId" @close="close" @saved="saved()" />
     <TaskDialog v-if="mode === 'task' && task" :task="task" :member="identity(task.memberId)" :source="source(task.platform)"
-      :contest="contestOf(task)?.title" :cancelled="cancelled(task)" @close="close" @saved="saved()" @record="mode = 'edit'" />
+      :contest="contestOf(task)?.title" :blocked="blocked(task)" @close="close" @saved="saved()" @record="mode = 'edit'" />
     <LogForm v-if="mode === 'edit' && !isCoach" :platforms="data.platforms" :origin="log || task" :contest-id="contestId" @saved="saved(true)" @close="close" />
     <Dialog v-if="mode === 'log' && log" :title="log.name" :caption="identity(log.memberId) + ' · ' + log.practicedOn" :busy="busy" @close="close">
       <div class="flow">

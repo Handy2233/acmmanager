@@ -7,7 +7,7 @@ import Dialog from '../../components/Dialog.vue'
 import AppealButton from '../reports/AppealButton.vue'
 import { decisions, taskKinds, taskLabel, taskStyle, type Task } from './types'
 
-const props = defineProps<{ task: Task; member: string; source: string; contest?: string; cancelled: boolean }>()
+const props = defineProps<{ task: Task; member: string; source: string; contest?: string; blocked: string }>()
 const emit = defineEmits<{ close: []; saved: []; record: [] }>()
 const { busy, error, run } = useAction()
 const decision = ref<keyof typeof decisions>('on_time')
@@ -46,7 +46,7 @@ function save() {
       <div v-if="task.verifiedACAt" class="notice ok">已核验的窗口内首次 AC　{{ timestamp(task.verifiedACAt) }}</div>
       <div v-if="task.claimedAt" class="notice"><span class="mini">登记于 {{ timestamp(task.claimedAt) }}</span><p class="preline">{{ task.claim }}</p></div>
       <div v-if="task.evidence" class="notice"><span class="mini">教练核验依据</span><p class="preline">{{ task.evidence }}</p></div>
-      <p v-if="cancelled" class="notice warn">原比赛已取消，本任务不参加考核。</p>
+      <p v-if="blocked" class="notice warn">{{ blocked }}，暂时不能提交或核验此任务。</p>
       <template v-else-if="isCoach">
         <label v-if="pending" class="field">
           <span>核验结论</span>
@@ -71,8 +71,8 @@ function save() {
       <AppealButton :targets="[{kind:'task',id:task.id,name:task.name}]" label="申请更正任务" />
       <div class="actions form-actions">
         <button type="button" class="button" :disabled="busy" @click="emit('close')">关闭</button>
-        <button type="button" class="button" v-if="!isCoach && !cancelled && opened" :disabled="busy" @click="emit('record')">写小结</button>
-        <button v-if="(canClaim || isCoach) && !cancelled" class="button main"
+        <button type="button" class="button" v-if="!isCoach && !blocked && opened" :disabled="busy" @click="emit('record')">写小结</button>
+        <button v-if="(canClaim || isCoach) && !blocked" class="button main"
           :disabled="busy || (pending && isCoach && decision === 'on_time' && !opened)">
           {{ busy ? '正在保存' : isCoach ? (pending ? '保存核验' : '重新打开') : '提交说明' }}
         </button>

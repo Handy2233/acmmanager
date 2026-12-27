@@ -67,7 +67,7 @@ const rows = computed(() => (team.data.value?.members ?? []).filter(r =>
       </div>
       <select v-if="isCoach" class="person-select" aria-label="评估对象" :value="member" @change="navigate(($event.target as HTMLSelectElement).value,selectedTab)">
         <option value="">全队统计</option>
-        <option v-for="m in people.data.value?.filter(x => x.role==='member')" :key="m.id" :value="m.id">{{ personName(m.id) }}</option>
+        <option v-for="m in people.data.value?.filter(x => x.role==='member' && !x.archived)" :key="m.id" :value="m.id">{{ personName(m.id) }}</option>
       </select>
     </div>
     <Feedback v-if="people.loading.value || people.error.value" :loading="people.loading.value" :error="people.error.value" @retry="people.reload" />

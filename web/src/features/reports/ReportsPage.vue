@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, isCoach } from '../../api/client'
 import Feedback from '../../components/Feedback.vue'
@@ -15,6 +15,9 @@ const route = useRoute()
 const tab = computed(() => route.query.tab === 'audit' && isCoach.value ? 'audit' : route.query.tab === 'appeals' ? 'appeals' : 'reports')
 const purpose = ref('')
 const member = ref('')
+watch(() => route.query.member, id => {
+  member.value = isCoach.value && typeof id === 'string' ? id : ''
+}, { immediate: true })
 const people = useResource(memberList)
 const { data, loading, error, reload } = useResource(signal =>
   tab.value === 'reports' ? get<Report[]>('/reports',signal) : Promise.resolve([]),

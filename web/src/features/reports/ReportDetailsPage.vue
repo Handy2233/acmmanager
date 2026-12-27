@@ -23,6 +23,7 @@ const live = computed(() => {
   const r=data.value
   if (!r) return
   if (r.purpose === 'selection') return {path:'/selections',query:{id:r.selectionId}}
+  if (isCoach.value && !people.data.value?.some(m => m.id === r.memberId && !m.archived)) return
   return {path:'/evaluation',query:{...period.value,tab:r.purpose,member:isCoach.value?r.memberId:undefined}}
 })
 </script>

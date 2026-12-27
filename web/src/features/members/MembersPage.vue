@@ -97,7 +97,8 @@ function save() {
                 <div class="actions">
                   <template v-if="m.id === user?.id"><span class="mini">从个人菜单修改密码</span></template>
                   <template v-else>
-                    <RouterLink v-if="isCoach" :to="{ path:'/evaluation',query:{ member:m.id } }" class="text-button">个人评估</RouterLink>
+                    <RouterLink v-if="isCoach && !m.archived" :to="{ path:'/evaluation',query:{ member:m.id } }" class="text-button">个人评估</RouterLink>
+                    <RouterLink v-if="isCoach && m.archived" :to="{ path:'/reports',query:{ member:m.id } }" class="text-button">历史报告</RouterLink>
                     <RouterLink v-if="isCoach && !m.archived" :to="{ path: '/accounts', query: { member: m.id } }" class="text-button"><Link2 />平台账号</RouterLink>
                     <button v-if="!m.archived" class="text-button" @click="open('name', m)">编辑</button>
                     <button v-if="!m.archived" class="text-button" @click="open('password', m)">重置密码</button>
