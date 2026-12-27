@@ -121,8 +121,9 @@ web/src/
 | `/training` | 任务、补题与小结 | 上传完成说明，复核证据，访问原题 |
 | `/evaluation` | 成长、竞赛表现、专题、出勤和任务统计 | 教练切换队员，复核来源，发布个人报告 |
 | `/selections` | 指定场次、可比人数、缺场列表、逐场分数 | 勾选三人查看覆盖情况，发布试算快照 |
-| `/reports`、`/reports/:id` | 报告、待处理更正及教练审计摘要 | 查阅历史，提出或处理更正申请 |
-| `/members`、`/accounts` | 登录身份、平台账号和核验状态 | 添加成员、重置密码、绑定、核验、同步或停用 |
+| `/reports`、`/reports/:id` | 报告、待处理更正及教练审计摘要 | 查阅历史、批量核对周报、处理更正申请 |
+| `/members`、`/accounts` | 登录身份、平台账号和核验状态 | 添加成员、批量入队、重置密码、绑定、核验、同步或停用 |
+| `/operations` | 来源状态、覆盖情况、终榜缓存与作业统计 | 管理员和教练查看汇总，教练可跳转核对名册和训练赛 |
 
 - 使用 Vue 组合式函数管理请求状态。用 CSS 变量切换主题，SVG 绘制趋势图，Lucide 提供图标。表格和输入组件按场次、队员和核验流程复用。
 - [API 客户端](../web/src/api/client.ts)统一处理超时、登录过期、CSRF 与错误编号。与 [OpenAPI](../api/openapi.yaml) 核对请求和响应。公式保留在后端，前端展示分子、分母、来源和缺失原因。
@@ -191,9 +192,13 @@ web/src/
 | 教练 | 核验队员、管理训练赛、复核、选拔、发布 | 变更成绩和名单均留审计，导入只限有权限的场次 |
 | 系统管理员 | 账号管理、查询作业状态 | 不自动取得教练的发布和成绩修改权限 |
 
-采用本地队内编号与密码，从工作台创建账号或重置密码后强制改密。命令行创建的初始账号使用创建时指定的密码。口令使用 Argon2id 和独立随机盐。同源会话使用 HttpOnly Cookie，写请求校验 CSRF 令牌与请求来源。归档成员时撤销会话并停用平台绑定，恢复成员后需重新申请并核验平台账号。应用日志不记录密码或平台响应正文。参见 [OWASP 授权指引](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[口令存储指引](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。
+采用本地队内编号与密码，从工作台创建账号或重置密码后强制改密。命令行创建账号可通过 `-require-change` 要求首次改密，`reset-password` 会吊销目标账号会话并强制改密。口令使用 Argon2id 和独立随机盐。同源会话使用 HttpOnly Cookie，写请求校验 CSRF 令牌与请求来源。归档成员时撤销会话并停用平台绑定，恢复成员后需重新申请并核验平台账号。应用日志不记录密码或平台响应正文。参见 [OWASP 授权指引](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[口令存储指引](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。
 
 [Compose 部署](deployment.md)包含 Go 应用和 PostgreSQL，同机反向代理负责 HTTPS。数据库使用持久卷，定时异机备份并演练恢复。监控账号最近成功时间、同步延迟、队列中最老任务、未匹配行数与 API 响应时间。出现可测的读写竞争后再考虑独立部署 Worker。
+
+**批量操作。** [批量入队](../server/internal/identity/roster.go)只创建普通队员。预览令牌与操作者、规范化名册和冲突情况绑定。确认时先生成独立初始口令和摘要，再用事务重新核对并创建名册和待核验账号。初始口令仅在成功响应中返回一次，过期预览和重复确认都无法再次读取。丢失响应后请核对名册，按需重置个别账号。
+
+[批量周报](../server/internal/reports/batch.go)与单人发布复用证据检查和快照写入。按相同成员顺序落库，避免两个交叉批次相互等待。成功的请求留存报告编号与版本回执，重复确认可取回原回执。预览后若结果或证据发生变化，需重新预览。页面只显示当前用户有权访问的内容。
 
 **上线验收重点**
 

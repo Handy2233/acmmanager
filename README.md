@@ -1,12 +1,22 @@
-# ACM Manager
+# ACM Manager 1.0.0
 
 面向单校 ACM 队的训练管理与评估系统。教练组织个人赛、核对成绩、安排补题并发布报告。队员查看自己的比赛与训练记录，提交完成凭证或申请更正。牛客系列赛和 Codeforces Div 赛程由服务端自动收录，竞赛表现、日常成长、出勤考核与选拔试算分别展示。
 
-**当前为可试用版本。** Go 服务负责身份认证、平台接入、后台任务和 API，并同源托管 Vue 3 工作台。PostgreSQL 保存已核实的训练事实和历史报告。由校队负责人核对真实名单、赛果及本校规则后，再用于实际考核。
+Go 服务负责身份认证、平台接入、后台任务和 API，并同源托管 Vue 3 工作台。PostgreSQL 保存训练事实与历史报告。首次安装使用空白名册，校队自行创建管理员和教练。正式考核前请核对真实名单、赛果和本校规则。
+
+## 安装方式
+
+| 环境 | 入口 |
+|---|---|
+| 已有 PostgreSQL 的 Linux 服务器 | 使用[原生发行包安装指南](deploy/INSTALL.md)，内含非特权服务账号、systemd、升级与恢复步骤 |
+| Docker 主机 | 按 [Compose 部署手册](docs/deployment.md)构建应用，初始化 PostgreSQL 并创建教练 |
+| 开发工作区 | 使用下方快速开始流程，默认监听本机 8080 端口 |
+
+在 Linux 构建机上执行 `make release`，生成 `dist/acm-manager-1.0.0-linux-<架构>.tar.gz` 和同名 SHA-256 校验文件。支持 `amd64`、`arm64`，可在构建时指定 `RELEASE_ARCH=arm64`。发行包仅包含程序、网页、SQL、接口契约、安装文档及服务配置模板。安装主机无需 Go 或 Node.js。
 
 ## 快速开始
 
-正式部署可按[Docker Compose 部署、备份和恢复手册](docs/deployment.md)操作。下面是独立开发机的最小启动流程，需要 Go 1.26、Node.js 24 与 npm、PostgreSQL 18、Make 和 Bash。数据库角色需要具备在目标库创建表、视图和函数的权限。
+下面是独立开发机的最小启动流程，需要 Go 1.26、Node.js 24 与 npm、PostgreSQL 18、Make 和 Bash。数据库角色需要具备在目标库创建表、视图和函数的权限。
 
 ```bash
 # 在仓库根目录执行，使用新的空数据库
@@ -19,21 +29,30 @@ dist/bin/acm migrate
 read -r -s -p '教练初始密码 ' ACM_INITIAL_PASSWORD
 printf '\n'
 ACM_INITIAL_PASSWORD="$ACM_INITIAL_PASSWORD" dist/bin/acm create-user \
-  -code COACH01 -name '校队教练' -role coach
+  -code COACH01 -name '校队教练' -role coach -require-change
 unset ACM_INITIAL_PASSWORD
 
 # 仅供本机 HTTP 访问。生产环境使用 HTTPS 和安全 Cookie
-ACM_SECURE_COOKIE=false dist/bin/acm serve
+export ACM_SECURE_COOKIE=false
+dist/bin/acm check
+dist/bin/acm serve
 ```
 
-打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的账号登录。数据库连接可按实际环境改成 TCP 或其他 Unix 套接字路径。应用没有预置密码或演示账号。初次部署及升级先执行 `migrate`，请勿在已有数据库重复手工加载基线文件。
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的账号登录，设置自己的密码后重新登录。数据库连接可按实际环境改成 TCP 或其他 Unix 套接字路径。应用没有预置密码或演示账号。初次部署及升级先执行 `migrate`，请勿在已有数据库重复手工加载基线文件。
 
 | 场景 | 操作 |
 |---|---|
 | 独立构建 | `make tools` 构建 Go 应用与工具，`make web` 构建 Vue 静态站点 |
 | 前端开发 | 保持默认端口的 Go 服务运行，在 `web/` 执行 `npm run dev`。Vite 转发 `/api/v1` |
-| 服务检查 | `GET /healthz` 检查数据库连通性，`GET /api/v1/session` 查询当前登录状态 |
+| 服务检查 | `acm version` 显示版本，`acm check` 在启动前检查数据库和静态页面。`GET /healthz` 检查数据库连通性 |
 | 初始系统管理员 | 另行使用 `create-user -role admin` 创建。管理员维护账号，教练负责成绩和考核 |
+
+## 正式入队与周报
+
+- **批量入队**　教练在「成员管理 → 批量入队」下载 CSV 模板。队内编号和姓名必填，平台标识可留空。每批最多 100 名队员，预览会列出重复编号、已用账号和格式问题。确认后一次性返回初始密码，逐人保密交付。原表不接受角色和密码列。
+- **平台核验**　新导入的绑定默认待核验。教练核实归属后才会开始匹配。教练从「平台账号 → 采集状态」查看延迟、失败和缓存情况，管理员从导航查看汇总。
+- **团队周报**　教练在「训练档案 → 团队周报」选择日期、成长或考核报告和接收队员。默认区间为北京时间上一完整自然周。预览只列状态和原因，确认后发布可发布项。内容无变化、存在相关未结异议或缺少发布依据时跳过。修订需填写说明，旧版继续保留。
+- **账号维护**　管理员负责系统账号，教练负责普通队员。批量创建和重置后均须改密。若部署负责人无法登录，参考[恢复访问](deploy/INSTALL.md#6-恢复访问)。
 
 ## 从自动赛程到个人成绩
 
@@ -56,7 +75,7 @@ VJudge 自办赛、队内赛、虚拟赛和窗口外的比赛仍可手工创建�
 
 每场基础分取 0 至 100 分。有可信满分的 OI、IOI 个人赛按赛时得分率计算，保留部分分。其余场次用通过题数除以已核验题单的总题数。**累计积分**为各场基础分乘以难度权重后求和，**加权均分**为累计积分除以有效场次的权重之和。缺失资料不计为零。教练可以逐场调整档位、核实满分或排除场次，需记录原因。详见[规则与手算示例](docs/evaluation.md#竞赛表现)。
 
-## 试点对账
+## 导出与对账
 
 教练在**训练赛详情 → 成绩与出勤**下载单场对账表，核对平台名次、通过数、部分分、逐题结果与点名。在**训练评估 → 全队统计**选择“上周”，可按北京时间上周一至周日下载训练对账表。另可在「竞赛表现」导出分平台对账表和个人逐场明细。导出只包含当前筛选结果，清空搜索和过滤条件后可导出全部行。
 
@@ -78,7 +97,7 @@ VJudge 自办赛、队内赛、虚拟赛和窗口外的比赛仍可手工创建�
 
 ## 开发与运营资料
 
-- [工程结构与模块边界](docs/engineering.md)及[OpenAPI 0.3.0](api/openapi.yaml)
+- [工程结构与模块边界](docs/engineering.md)及[OpenAPI 1.0.0](api/openapi.yaml)
 - [服务端集中采集和成绩文件](docs/collection.md)、[Codeforces 同步](docs/codeforces.md)及[新增平台](docs/platforms.md)
 - [量化评估规则、同场选拔和缺失值处理](docs/evaluation.md)
 - [数据库基线](db/schema.sql)、[统计查询](db/metrics.sql)与[后续迁移](db/migrations)

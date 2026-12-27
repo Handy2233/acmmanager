@@ -1,6 +1,6 @@
 # 部署、升级与恢复
 
-部署主机使用 Linux 容器、Docker Engine 和 **Docker Compose 2.23.1 或更新版本**。初始数据库角色通过 [Compose 内联配置](https://docs.docker.com/reference/compose-file/configs/) 创建。下文命令在仓库根目录用 Bash 运行。
+已有 PostgreSQL 时，也可按[原生 Linux 发行包安装说明](../deploy/INSTALL.md)直接部署。以下使用 Linux 容器、Docker Engine 和 **Docker Compose 2.23.1 或更新版本**。初始数据库角色通过 [Compose 内联配置](https://docs.docker.com/reference/compose-file/configs/) 创建。下文命令在仓库根目录用 Bash 运行。
 
 [Compose](../compose.yaml) 只启动 `postgres` 和 `app`。PostgreSQL 18 使用内部网络和命名卷 `pgdata`，不发布数据库端口。Go 进程以 UID/GID 10001 运行，同时提供 Vue 页面、API 与后台同步。宿主机固定监听 `127.0.0.1`，默认端口 8080。正式访问由同机 HTTPS 反向代理转发。
 
@@ -30,6 +30,7 @@ docker compose config -q
 
 `.env`、数据库备份和平台会话均只供部署管理员使用，禁止提交或公开。数据库密码以容器环境变量注入，能访问 Docker 管理接口的人员也可能读取。检查配置用 `docker compose config -q`，不要分享未经脱敏的完整配置、容器环境或日志。生产环境应限制 Docker 管理权限，并将密钥另行保管。
 
+- `ACM_TEAM_NAME` 为显示在登录页和工作台的校队名称，最多 48 字，不能包含换行。`ACM_COOKIE_NAME` 默认为 `acm_session`，同主机的不同实例应使用不同名称，避免浏览器覆盖会话。名称须以字母开头，仅用英文字母、数字、短横线和下划线，最多 64 个字符。
 - `ACM_SECURE_COOKIE=true` 用于 HTTPS。仅在开发机通过本地 HTTP 试用时改为 `false`，恢复 HTTPS 后重新创建应用容器。
 - 赛程采集和个人提交各有独立的[同步开关](#同步开关)。默认启用牛客与 Codeforces，凭公开数据就可以获取比赛日程。
 - `ACM_DB_NAME` 默认 `acm_manager`，只在切换到已经还原的数据库时修改。应用使用 `postgres://acm_app@postgres:5432/acm_manager?sslmode=disable`，密码由 `PGPASSWORD` 提供。该地址仅适用于同机 Compose 私有网络，跨主机数据库应按实际环境配置 TLS。
@@ -62,17 +63,19 @@ create_acm_staff() (
   printf '\n'
   export ACM_INITIAL_PASSWORD
   docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app \
-    create-user -code "$1" -name "$2" -role "$3"
+    create-user -code "$1" -name "$2" -role "$3" -require-change
 )
 create_acm_staff ADMIN01 系统管理员 admin
 create_acm_staff COACH01 校队教练 coach
 ```
 
-管理员维护账号，教练负责比赛、复核和考核发布。使用各自的个人账号，不共用密码。应用日常启动不需要初始密码。已有账号无需在升级时再次创建。
+初次登录需改密。管理员维护账号，教练负责比赛、复核和考核发布。使用各自的个人账号，不共用密码。应用日常启动不需要初始密码。已有账号无需在升级时再次创建。
 
 ### 4. 启动与检查
 
 ```bash
+docker compose run --rm --no-deps app version
+docker compose run --rm --no-deps app check
 docker compose up -d --no-build --wait app
 docker compose ps
 curl -fsS http://127.0.0.1:8080/healthz
@@ -91,6 +94,22 @@ location / {
     proxy_read_timeout 65s;
 }
 ```
+
+## 账号恢复和发布检查
+
+如部署管理员无法登录，先核对队内编号，再在有权限的部署机运行下列命令。重置只影响目标账号，撤销它的现有会话并要求修改临时密码。不会解除归档。初始密码请单独交付，切勿写入 `.env`。
+
+```bash
+(
+  set -eu
+  read -r -s -p '管理员的新临时密码 ' ACM_INITIAL_PASSWORD
+  printf '\n'
+  export ACM_INITIAL_PASSWORD
+  docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app reset-password -code ADMIN01
+)
+```
+
+应用启动时同时载入首页和静态资源，更新界面后需重启对应实例。`check` 只读取当前安装环境，检查迁移、登录账号、监听配置和前端入口。它不核验外站登录状态，平台实际连通性由教练在「采集状态」复核。开发机使用独立 Vite 服务时可以设置 `ACM_API_ONLY=true` 只启动 Go API，正式的同源部署保持默认。
 
 ## 同步开关
 
@@ -142,7 +161,7 @@ docker compose exec -T app test -r /run/acm-nowcoder-session
 
 ## 升级和备份
 
-在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。下例读取运行中的 PostgreSQL 容器所配置的应用数据库名。先确认容器已按当前部署配置启动。
+在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。迁移 006 对作业表增加两项局部索引。写入前停止应用，为已有大量历史任务的实例预留索引构建时间。遇到超时应确认事务已回滚、解除锁等待后再执行迁移。下例读取运行中的 PostgreSQL 容器所配置的应用数据库名。先确认容器已按当前部署配置启动。
 
 ```bash
 set -euo pipefail
