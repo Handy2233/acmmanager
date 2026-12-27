@@ -3,12 +3,8 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
-	"html"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -37,7 +33,6 @@ type Config struct {
 }
 
 var cookieID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
-var assetPath = regexp.MustCompile(`(?:src|href)=["']/((?:assets/[^"'?]+|mark\.svg))["']`)
 
 // Handler serves one origin for the Vue build and API. Background jobs use
 // the same domain packages but run outside the request's lifetime.
@@ -92,69 +87,5 @@ func Handler(pool *pgxpool.Pool, registry *platform.Registry, cfg Config, extra 
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 		w.Header().Set("Cache-Control", "no-store")
 		root.ServeHTTP(w, r)
-	}), nil
-}
-
-func frontend(cfg Config) (http.Handler, error) {
-	files := os.DirFS(cfg.WebDir)
-	htmlBody, err := fs.ReadFile(files, "index.html")
-	if err != nil {
-		return nil, errors.New("web/dist/index.html not found, build the frontend or check ACM_WEB_DIR")
-	}
-	// Validate the actual hashed entry points before accepting connections.
-	var hasScript bool
-	for _, ref := range assetPath.FindAllSubmatch(htmlBody, -1) {
-		filename := string(ref[1])
-		asset, err := fs.Stat(files, filename)
-		if err != nil || !asset.Mode().IsRegular() || asset.Size() == 0 {
-			return nil, fmt.Errorf("frontend build is incomplete: missing %s", filename)
-		}
-		hasScript = hasScript || strings.HasSuffix(filename, ".js")
-	}
-	if !hasScript || !strings.Contains(string(htmlBody), "</head>") {
-		return nil, errors.New("frontend build has no application entry, run make web")
-	}
-	// Keep the deployable Vue bundle identical across installations. Put
-	// only public, HTML-escaped display information into the landing page.
-	meta := `<meta name="acm-team" content="` + html.EscapeString(cfg.TeamName) + `"><meta name="acm-version" content="` + html.EscapeString(cfg.Version) + `">`
-	page := strings.Replace(string(htmlBody), "</head>", meta+"</head>", 1)
-	next := http.FileServerFS(files)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		// The public root contains only the production build. Never expose
-		// repository files or enable directory browsing.
-		name := strings.TrimPrefix(r.URL.Path, "/")
-		if name == "" || name == "index.html" {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			http.ServeContent(w, r, "index.html", time.Time{}, strings.NewReader(page))
-			return
-		}
-		if name != "mark.svg" && !strings.HasPrefix(name, "assets/") {
-			http.NotFound(w, r)
-			return
-		}
-		if strings.Contains(name, "..") || strings.HasSuffix(name, "/") || strings.Contains(name, `\`) {
-			http.NotFound(w, r)
-			return
-		}
-		stat, err := files.Open(name)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		info, err := stat.Stat()
-		_ = stat.Close()
-		if err != nil || !info.Mode().IsRegular() {
-			http.NotFound(w, r)
-			return
-		}
-		if strings.HasPrefix(name, "assets/") {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		}
-		next.ServeHTTP(w, r)
 	}), nil
 }
