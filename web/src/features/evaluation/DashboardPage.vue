@@ -10,7 +10,7 @@ import { timestamp } from '../../shared/format'
 import ContestTable from '../contests/ContestTable.vue'
 import type { Contest } from '../contests/types'
 import { readyForReview, type Task, type TrainingLog } from '../training/types'
-import { lastDays, previousPeriod, rangeQuery, rangeText, rateText, type Growth, type Overview } from './types'
+import { comparablePeriods, lastDays, previousPeriod, rangeQuery, rangeText, rateText, type Growth, type Overview } from './types'
 import RangeControls from './RangeControls.vue'
 import TrendChart from './TrendChart.vue'
 
@@ -35,13 +35,9 @@ const selectedMetric = ref<number>()
 const stats = current.data
 const old = prior.data
 const filters = computed(() => rangeQuery(period.value))
-const canCompare = computed(() => {
-  if (!stats.value || !old.value) return false
-  const complete = (s: Growth|Overview) => !s.meta?.sources.some(d => d.status !== 'complete')
-  return complete(stats.value) && complete(old.value)
-})
+const canCompare = computed(() => !!stats.value && !!old.value && comparablePeriods(stats.value,old.value))
 const observed = computed(() => !!stats.value && stats.value.firstSolves != null &&
-  (!('memberCount' in stats.value) || stats.value.activeMembers > 0))
+  (!('memberCount' in stats.value) || stats.value.members.some(m => m.hasPracticeData)))
 const metrics = computed(() => {
   const s = stats.value
   if (!s) return []
@@ -51,13 +47,13 @@ const metrics = computed(() => {
   return [
     {
       title: team ? '全队首解人次' : '首解题数',
-      val: s.firstSolves, unit: team ? '人次' : '题', icon: SquareCode,
+      val: observed.value ? s.firstSolves : null, unit: team ? '人次' : '题', icon: SquareCode,
       delta: diff(s.firstSolves,last?.firstSolves),
       sub:'以覆盖期内首次确认通过的日期统计。每名队员每题计一次，重复提交不会重复计分。',
       to:'/evaluation?' + filters.value,
     },
     team ? {
-      title:'活跃队员', val:s.activeMembers, unit:'人', icon:Users,
+      title:'活跃队员', val:observed.value ? s.activeMembers : null, unit:'人', icon:Users,
       delta: diff(s.activeMembers,last && 'activeMembers' in last ? last.activeMembers : null),
       sub:'在所选日期内，有已核验训练记录的不同队员人数。当前队员共 ' + s.memberCount + ' 人。',
       to:'/evaluation?' + filters.value,

@@ -1471,8 +1471,10 @@ components:
           rate: { $ref: '#/components/schemas/Rate' }
     Overview:
       type: object
-      required: [firstSolves, activeMembers, memberCount, contests, unknown, daily, members, topics]
+      description: 全队日常训练按已记录事实汇总。meta.sources 给出按平台和渠道统计的日常训练覆盖情况，空数组表示没有可核实来源。
+      required: [meta, firstSolves, activeMembers, memberCount, contests, unknown, daily, members, topics]
       properties:
+        meta: { $ref: '#/components/schemas/Meta' }
         firstSolves: { $ref: '#/components/schemas/Count' }
         activeMembers: { $ref: '#/components/schemas/Count' }
         memberCount: { $ref: '#/components/schemas/Count' }
@@ -1483,9 +1485,12 @@ components:
           type: array
           items:
             type: object
-            required: [memberId, firstSolves, activeDays, contests, attendance, tasks]
+            required: [memberId, hasPracticeData, firstSolves, activeDays, contests, attendance, tasks]
             properties:
               memberId: { $ref: '#/components/schemas/Id' }
+              hasPracticeData:
+                type: boolean
+                description: 有已核实的活动或已覆盖整个周期。为 false 时，firstSolves 与 activeDays 的计数不能解释为零训练。
               firstSolves: { $ref: '#/components/schemas/Count' }
               activeDays: { $ref: '#/components/schemas/Count' }
               contests: { $ref: '#/components/schemas/Count' }

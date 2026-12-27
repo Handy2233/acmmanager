@@ -60,15 +60,33 @@ export interface Assessment {
 }
 
 export interface Overview {
-  meta?: Meta
+  meta: Meta
   firstSolves: number
   activeMembers: number
   memberCount: number
   contests: number
   unknown: number
   daily: Daily[]
-  members: Array<{memberId:Id; firstSolves:number | null; activeDays:number | null; contests:number; attendance:Rate; tasks:Rate}>
+  members: Array<{memberId:Id; hasPracticeData:boolean; firstSolves:number | null; activeDays:number | null; contests:number; attendance:Rate; tasks:Rate}>
   topics: Topic[]
+}
+
+// A missing source or changed roster can alter a comparison even when both
+// periods contain nonzero observations. Only compare like-for-like samples.
+export function comparablePeriods(current: Growth|Overview, previous: Growth|Overview): boolean {
+  function sources(report: Growth|Overview) {
+    const list = report.meta?.sources
+    if (!list?.length || list.some(s => s.status !== 'complete')) return
+    return list.map(s => s.platform + '/' + s.channel).sort().join(',')
+  }
+  const currentSources = sources(current)
+  if (!currentSources || currentSources !== sources(previous)) return false
+  if ('members' in current) {
+    if (!('members' in previous) || !current.members.length || current.members.length !== previous.members.length) return false
+    const previousIds = new Set(previous.members.filter(m => m.hasPracticeData).map(m => m.memberId))
+    return current.members.every(m => m.hasPracticeData && previousIds.has(m.memberId))
+  }
+  return !('members' in previous) && current.activeDays != null && previous.activeDays != null
 }
 
 export const sourceStatus: Record<Source['status'],string> = {

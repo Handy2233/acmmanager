@@ -2,20 +2,25 @@ package evaluation
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 type teamMember struct {
-	MemberID    string `json:"memberId"`
-	FirstSolves int    `json:"firstSolves"`
-	ActiveDays  int    `json:"activeDays"`
-	Contests    int    `json:"contests"`
-	Attendance  Rate   `json:"attendance"`
-	Tasks       Rate   `json:"tasks"`
+	HasPracticeData bool   `json:"hasPracticeData"`
+	MemberID        string `json:"memberId"`
+	FirstSolves     int    `json:"firstSolves"`
+	ActiveDays      int    `json:"activeDays"`
+	Contests        int    `json:"contests"`
+	Attendance      Rate   `json:"attendance"`
+	Tasks           Rate   `json:"tasks"`
 }
 type teamOverview struct {
+	Meta          Meta         `json:"meta"`
 	FirstSolves   int          `json:"firstSolves"`
 	ActiveMembers int          `json:"activeMembers"`
 	MemberCount   int          `json:"memberCount"`
@@ -74,7 +79,51 @@ func overview(ctx context.Context, tx pgx.Tx, _ int64, from, until, asOf time.Ti
 	if err = out.practiceCounts(ctx, tx, index, from, until, asOf); err != nil {
 		return teamOverview{}, err
 	}
+	evidence, err := practiceSources(ctx, tx, 0, from, until, asOf)
+	if err != nil {
+		return teamOverview{}, err
+	}
+	out.Meta = metadata(from, until, asOf)
+	out.practiceCoverage(evidence)
 	return out, nil
+}
+
+// Keep roster-wide totals as observed counts. Only compare two periods
+// when every member has matching, complete sources in both periods.
+func (o *teamOverview) practiceCoverage(evidence map[string]practiceEvidence) {
+	type summary struct {
+		platform, channel   string
+		available, complete int
+	}
+	groups := map[string]summary{}
+	for i := range o.Members {
+		m := &o.Members[i]
+		e := evidence[m.MemberID]
+		m.HasPracticeData = m.ActiveDays > 0 || e.covered
+		for _, src := range e.sources {
+			key := src.Platform + "/" + src.Channel
+			group := groups[key]
+			group.platform, group.channel = src.Platform, src.Channel
+			if src.Status != "unavailable" {
+				group.available++
+			}
+			if src.Status == "complete" {
+				group.complete++
+			}
+			groups[key] = group
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
+		group := groups[key]
+		status := "partial"
+		if group.available == 0 {
+			status = "unavailable"
+		} else if group.complete == len(o.Members) {
+			status = "complete"
+		}
+		o.Meta.Sources = append(o.Meta.Sources, Source{Platform: group.platform, Channel: group.channel, Status: status,
+			Note: fmt.Sprintf("在队 %d 人，有记录或覆盖信息 %d 人，其中 %d 人的该来源已完成核验。", len(o.Members), group.available, group.complete)})
+	}
 }
 
 func (o *teamOverview) contestCounts(ctx context.Context, tx pgx.Tx, index map[string]int, from, until, asOf time.Time) error {

@@ -11,6 +11,7 @@ import RangeControls from './RangeControls.vue'
 import GrowthDetails from './GrowthDetails.vue'
 import AssessmentDetails from './AssessmentDetails.vue'
 import TopicTable from './TopicTable.vue'
+import Sources from './Sources.vue'
 import PublishButton from '../reports/PublishButton.vue'
 import AppealButton from '../reports/AppealButton.vue'
 
@@ -89,8 +90,8 @@ const rows = computed(() => (team.data.value?.members ?? []).filter(r =>
               <tbody>
                 <tr v-for="r in rows" :key="r.memberId">
                   <td><strong>{{ personName(r.memberId) }}</strong></td>
-                  <td data-title="已记录首解">{{ r.firstSolves ?? '—' }}</td>
-                  <td data-title="已记录活跃天数">{{ r.activeDays ?? '—' }}</td>
+                  <td data-title="已记录首解">{{ r.hasPracticeData ? r.firstSolves : '暂无记录' }}</td>
+                  <td data-title="已记录活跃天数">{{ r.hasPracticeData ? r.activeDays : '暂无记录' }}</td>
                   <td data-title="训练赛">{{ r.contests }}</td>
                   <td data-title="出勤率">{{ rateText(r.attendance) }}</td>
                   <td data-title="任务按期完成率">{{ rateText(r.tasks) }}</td>
@@ -100,6 +101,7 @@ const rows = computed(() => (team.data.value?.members ?? []).filter(r =>
             </table>
           </div>
         </section>
+        <Sources v-if="team.data.value.meta && selectedTab === 'growth'" :meta="team.data.value.meta" />
       </template>
     </template>
     <template v-else>
