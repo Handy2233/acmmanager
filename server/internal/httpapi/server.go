@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"acmmanager/server/internal/contests"
+	"acmmanager/server/internal/evaluation"
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/identity"
 	"acmmanager/server/internal/platform"
@@ -27,6 +28,7 @@ func Handler(pool *pgxpool.Pool, registry *platform.Registry, webDir string, sec
 	contests.Register(api, pool, registry)
 	selection.Register(api, pool)
 	training.Register(api, pool)
+	evaluation.Register(api, pool)
 	for _, register := range extra {
 		register(api)
 	}
