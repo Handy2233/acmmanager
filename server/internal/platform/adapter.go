@@ -55,6 +55,7 @@ type Standings struct {
 	StartsAt, EndsAt       time.Time
 	Problems               []ContestProblem
 	Limited                bool
+	Subset                 bool // intentional school or group filter
 	RankCount              *int
 }
 

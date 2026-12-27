@@ -66,6 +66,8 @@ type sourceData struct {
 	ContestID int64        `json:"contestId"`
 	Rows      []PreviewRow `json:"rows"`
 	Cells     []PreviewRow `json:"cells,omitempty"` // Optional second sheet on OJ imports.
+	// Only complete, unfiltered API standings can supersede one another.
+	CompleteKey string `json:"completeKey,omitempty"`
 }
 
 func (d sourceData) scope() string {

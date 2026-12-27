@@ -46,6 +46,7 @@ type resultValue struct {
 	Score        *float64
 	Penalty      *int
 	BatchID      int64
+	FromAPI      bool `json:"-"` // Provenance is already bound by BatchID.
 }
 type cellValue struct {
 	EntryKey                      string
@@ -192,7 +193,10 @@ func (t *target) loadBoard(ctx context.Context, tx pgx.Tx) error {
 	for _, ref := range refs {
 		t.ExternalRefs[ref.Label] = append(t.ExternalRefs[ref.Label], ref)
 	}
-	results, err := rowsOf[resultValue](ctx, tx, `SELECT entry_key,member_id,rank_no,solved,score::float8,penalty_minutes,batch_id FROM result WHERE contest_id=$1 FOR UPDATE`, t.ContestID)
+	results, err := rowsOf[resultValue](ctx, tx, `SELECT r.entry_key,r.member_id,r.rank_no,r.solved,r.score::float8,r.penalty_minutes,
+            r.batch_id,b.channel='api' AND b.phase='committed'
+        FROM result r JOIN source_batch b ON b.id=r.batch_id
+        WHERE r.contest_id=$1 FOR UPDATE OF r`, t.ContestID)
 	if err != nil {
 		return err
 	}

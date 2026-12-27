@@ -100,6 +100,7 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool) (platfo
 	board.Final = true
 	board.Notice = "按赛时总榜统一计入正式与打星选手，排除赛后练习。"
 	if c.school != "" {
+		board.Subset = true
 		board.Notice += "仅匹配学校为“" + c.school + "”的记录。"
 	}
 	if info.BasicUID <= 0 {

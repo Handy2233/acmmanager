@@ -47,6 +47,14 @@ func stale() error {
 }
 
 func (s *service) commitBatch(ctx context.Context, tx pgx.Tx, id, actorID int64, etag, reason string) error {
+	// A full refresh locks the contest before retiring older drafts. Use the
+	// same order on confirmation so a concurrent refresh cannot deadlock it.
+	if _, err := tx.Exec(ctx, `SELECT c.id FROM source_batch b
+        JOIN contest c ON c.platform=b.platform AND b.scope_key='results:'||c.id::text
+        WHERE b.id=$1 AND b.created_by=$2 AND b.channel='api' AND b.phase='preview'
+        FOR UPDATE OF c`, id, actorID); err != nil {
+		return err
+	}
 	var channel, platformCode, scope, phase, fingerprint string
 	var staged []byte
 	err := tx.QueryRow(ctx, `SELECT channel,platform,scope_key,phase,fingerprint,staged
