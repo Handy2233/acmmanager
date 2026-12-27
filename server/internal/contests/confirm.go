@@ -91,6 +91,16 @@ func (s *service) commitBatch(ctx context.Context, tx pgx.Tx, id, actorID int64,
 	if err != nil {
 		return err
 	}
+	if d.CacheKey != "" {
+		var key string
+		err = tx.QueryRow(ctx, "SELECT coalesce(board->'data'->>'cacheKey','')"+availableCollection, t.ContestID).Scan(&key)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && key != d.CacheKey) {
+			return stale()
+		}
+		if err != nil {
+			return err
+		}
+	}
 	_, current, err := hashes(actorID, d, t)
 	if err != nil {
 		return err

@@ -157,7 +157,7 @@ func (p *plan) checkResults(t *target, rows []PreviewRow) map[string]int64 {
 		}
 		member := t.Roster[code]
 		if member == 0 {
-			p.issue(row, "member_code", "队员不存在、已归档或不在该场应到名单")
+			p.issue(row, "member_code", "队员不存在、已归档或不在该场成绩核对范围")
 			continue
 		}
 		if pending[key] != 0 || seen[member] {
