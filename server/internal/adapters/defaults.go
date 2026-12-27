@@ -5,15 +5,22 @@ import (
 	"errors"
 	"strings"
 
+	"acmmanager/server/internal/adapters/codeforces"
 	"acmmanager/server/internal/platform"
 )
 
-// Defaults supplies account key rules and the allowed team templates.
-// Only wire API callbacks once the corresponding client is ready.
+// Defaults supplies only local account matching and import capabilities.
 func Defaults() []platform.Adapter {
+	return Modules(Config{})
+}
+
+type Config struct {
+	Codeforces bool
+}
+
+func Modules(config Config) []platform.Adapter {
 	return []platform.Adapter{
-		{Code: "codeforces", Name: "Codeforces", NormalizeAccount: handle,
-			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells}},
+		codeforces.Adapter(config.Codeforces),
 		{Code: "nowcoder", Name: "牛客", NormalizeAccount: uid,
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}},
 		{Code: "vjudge", Name: "VJudge", NormalizeAccount: rosterName,
@@ -24,11 +31,6 @@ func Defaults() []platform.Adapter {
 		{Code: "local", Name: "队内训练",
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}},
 	}
-}
-
-// Normalization for matching is separate from verifying existence and ownership.
-func handle(raw string) (string, error) {
-	return rosterName(strings.ToLower(raw))
 }
 
 // Preserve case unless the platform's account policy explicitly folds it.

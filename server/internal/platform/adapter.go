@@ -47,6 +47,15 @@ type Submission struct {
 type Standings struct {
 	Final   bool
 	Entries []Entry
+	// Optional contest metadata for building a training event. Notice records
+	// scope limits separately from verdict finality.
+	Notice, Title, Ruleset string
+	StartsAt, EndsAt       time.Time
+	Problems               []ContestProblem
+}
+
+type ContestProblem struct {
+	Label, Name, ExternalKey string
 }
 
 // A team has one entry, even when several accounts are listed.
