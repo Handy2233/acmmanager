@@ -115,9 +115,10 @@ location / {
 
 | 变量 | 默认值 | 设置方式 |
 |---|---|---|
-| `ACM_CONTEST_INTERVAL` | `30m` | 自动刷新赛程的间隔。开启时后台还会检查近期比赛的赛后榜单。设为 `0s` 可同时停用这两项自动任务，保留教练手动刷新和单场同步 |
+| `ACM_CONTEST_INTERVAL` | `30m` | 自动刷新赛程的间隔。开启时后台还会检查近期比赛的赛后榜单。设为 `0s` 可同时停用这两项自动任务，保留教练、组长的手动刷新和教练单场同步 |
 | `ACM_SYNC_INTERVAL` | `30m` | 已核验个人账号的同步周期。设为 `0s` 只停用个人提交的定时同步，队员仍可手动同步本人的已核验账号 |
 | `ACM_NOWCODER` | `true` | 设为 `false` 关闭牛客远程日程和榜单访问 |
+| `ACM_COLLECTOR_DIR` | 空 | 可选。Linux 上供组长授权使用的容器内独立目录。设置路径即可，禁止填入会话内容 |
 | `ACM_CODEFORCES` | `true` | 设为 `false` 关闭 Codeforces 远程日程、榜单和个人提交访问 |
 
 两个周期都接受 Go 时长，如 `30m` 或 `1h`。非零值最短为 `1m`。如只想保留自动赛程和赛果匹配，可保持 `ACM_CONTEST_INTERVAL=30m` 并设置 `ACM_SYNC_INTERVAL=0s`。关闭单个平台远程能力会隐藏其赛程刷新入口，保留已有数据、账号绑定和文件导入。修改运行配置后执行以下命令。
@@ -159,9 +160,55 @@ docker compose exec -T app test -r /run/acm-nowcoder-session
 
 会话只供服务端访问固定牛客站点。替换会话文件后需重新创建应用容器。停用时移除覆盖文件配置并清空会话文件路径，再重新创建应用。
 
+## 多组长采集
+
+牛客个人榜可以借助多名组长提供的授权交叉核对。Codeforces 使用公开 API，无需配置会话。先由管理员在「成员管理」任命组长，经教练核实绑定后，组长在「个人菜单 → 采集授权」为自己的账号开启授权，记下授权编号。详情见[多来源核对](collection.md#多来源核对)。
+
+以下示例适用于普通 Linux Docker 主机。按实际 UID 映射调整目录所有者，容器内进程以 UID 和 GID 10001 运行。每套部署使用独立目录，路径中不要包含符号链接。
+
+```bash
+mkdir -p local
+sudo install -d -m 0700 -o 10001 -g 10001 "$PWD/local/collectors"
+```
+
+将下面的配置保存为 `local/compose.collectors.yaml`。日常服务只读挂载授权目录。
+
+```yaml
+services:
+  app:
+    volumes:
+      - type: bind
+        source: ./local/collectors
+        target: /run/acm-collectors
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+在 `.env` 设置 `ACM_COLLECTOR_DIR=/run/acm-collectors` 和 `COMPOSE_FILE=compose.yaml:local/compose.collectors.yaml`。如果还要保留上节的独立专用账号，可在文件列表末尾追加 `:local/compose.nowcoder.yaml`。配置完成后执行以下检查和重载。
+
+```bash
+docker compose config -q
+docker compose up -d --no-build --force-recreate --wait app
+docker compose exec -T app test -x /run/acm-collectors
+```
+
+为每份授权单独安装会话。令 `GRANT_ID` 为该账号当前的授权编号，`AUTHORIZED_SESSION` 为操作员可读的授权文件路径。文件使用平台允许的单行 Cookie 内容，省略头部字段名，含换行符最多 8192 字节。不要把内容放进命令参数、环境变量、网页或工单。以下一次性维护容器只使用基础 Compose 文件，临时获得授权目录的写权限。
+
+```bash
+docker compose -f compose.yaml run --rm --no-deps -T \
+  -v "$PWD/local/collectors:/run/acm-collectors:rw" \
+  -e ACM_COLLECTOR_DIR=/run/acm-collectors \
+  app install-collector -grant "$GRANT_ID" < "$AUTHORIZED_SESSION"
+```
+
+命令先检查授权及文件格式，再原子替换目录下的 `nowcoder/<授权编号>.session`，权限为 0600。轮换时使用相同命令。文件就绪后无需重启，下一轮榜单请求会核验实际 UID。身份不符或会话过期时，该来源暂停，更新授权文件后重试。没有可读取的组长文件时，服务端沿用专用账号或公开范围。
+
+撤权时，先在工作台撤销授权或组长职责，再由部署人员清理对应旧文件并在平台终止旧会话。重新开启授权会获得新编号。授权目录应与数据库备份分开保管。恢复旧库时先使用空目录并关闭外部采集，核对备份以来的授权变更，重新取得当前有效授权后再启用。不得直接复用其他部署或时间点的授权目录。
+
 ## 升级和备份
 
-在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。迁移 006 对作业表增加两项局部索引。写入前停止应用，为已有大量历史任务的实例预留索引构建时间。遇到超时应确认事务已回滚、解除锁等待后再执行迁移。下例读取运行中的 PostgreSQL 容器所配置的应用数据库名。先确认容器已按当前部署配置启动。
+在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。迁移 007 至 009 增加组长职责、授权及来源回执。升级后所有原成员的组长职责默认关闭。更早的迁移 006 对作业表增加两项局部索引。写入前停止应用，为已有大量历史任务的实例预留索引构建时间。遇到超时应确认事务已回滚、解除锁等待后再执行迁移。下例读取运行中的 PostgreSQL 容器所配置的应用数据库名。先确认容器已按当前部署配置启动。
 
 ```bash
 set -euo pipefail

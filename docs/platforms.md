@@ -12,6 +12,8 @@
 | `FetchSubmissions` | `syncSubmissions` | 输入已核验个人账号和游标，返回个人提交页。必须同时提供账号规范化 |
 | `DiscoverContests` | `discoverContests` | 输入起止时间，返回窗口内开赛的公开赛事。只包含比赛编号、标题、系列、赛制与起止时间 |
 | `FetchStandings` | `syncStandings` | 输入平台比赛编号，返回含终榜状态的场次结果。可独立于个人账号同步 |
+| `FetchStandingsAs` | `collectorStandings` | 使用一份授权读取个人榜单，同时需要 `NormalizeAccount` 和 `FetchStandings` |
+| `ValidSession` | 随授权采集使用 | 可选的离线格式检查，安装前调用，不访问外站 |
 | `DescribeContest` | 随 `syncStandings` 使用 | 可选的轻量赛程查询。未配置时从榜单中取元数据，接口只返回赛程与题目，剔除参赛者 |
 | `ImportKinds` | `importKinds` | 允许使用的队内标准 CSV 模板。`results` 为总榜，`cells` 为逐题结果，`tasks` 为任务凭证 |
 
@@ -69,6 +71,15 @@ campus.FetchStandings = client.Standings
 
 日程自动写入 `contest` 并建立 `contest_automation` 记录。仅对存在在队已核验账号的平台自动获取近期已结束的榜单，[CacheStandings](../server/internal/contests/collection.go) 缓存时丢弃无关选手。教练按需单独设置应到名单、确认成绩及定榜。手工创建、取消或已定榜的场次不会被自动任务修改。调度关系与访问权限见[集中采集说明](collection.md)。
 
+### 示例 D · 接入组长授权
+
+只在平台支持授权读取且能够核对登录身份时提供 `FetchStandingsAs`。同一平台实例可被并发调用。参考[牛客会话校验](../server/internal/adapters/nowcoder/session.go)和[分页逻辑](../server/internal/adapters/nowcoder/standings.go)。
+
+- 使用 `platform.Access` 中的 `ExternalKey`、`Session` 和 `Check`。会话仅用于这次请求，禁止保存在共享客户端或任务参数里。每一页等待限流后先调用 `Check(ctx)`，该函数返回错误时立即停止，再次访问时重新读取授权。
+- 每一页核实当前登录身份与预期账号一致。未登录、身份变化、仅部分可见时分别报告状态。客户端不可转发原始异常、头部或平台响应。不同来源共用同一平台的速率与退避策略。
+- 仅在平台提供可信的整榜版本时填写 `Standings.UpdatedAt`。未知时保留零值。分别使用 `Subset` 标记筛选范围、`Limited` 标记截断等限制。个人提交时间、比赛结束时间和 HTTP 响应时间均不能代替榜单版本。
+- [授权服务](../server/internal/collectors)负责核对名册与授权生命周期。[合并模块](../server/internal/consensus)以独立组长为单位核对最新版本与内容一致性。平台适配器只交付标准榜单，成绩确认仍归训练赛模块处理。
+
 ## 2. 前后端和存储边界
 
 ```mermaid
@@ -83,7 +94,8 @@ flowchart LR
     Registry --> A[提交适配器]
     Registry --> B[榜单适配器]
     A --> Ingest[服务端校验与写入]
-    B --> Ingest
+    B --> Access[核验来源和榜单版本]
+    Access --> Ingest
     API -->|教练补录| Ingest
     Ingest --> DB[(PostgreSQL)]
     DB --> Metrics[成长 / 考核 / 选拔]
