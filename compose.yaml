@@ -5,6 +5,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: acm_manager
+      ACM_DB_NAME: "${ACM_DB_NAME:-acm_manager}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
       ACM_DB_PASSWORD: "${ACM_DB_PASSWORD:?Set ACM_DB_PASSWORD in .env}"
     configs:
@@ -13,7 +14,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "PGPASSWORD=\"$$ACM_DB_PASSWORD\" psql -X -U acm_app -d acm_manager -h 127.0.0.1 -c 'SELECT 1' >/dev/null"]
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$ACM_DB_PASSWORD\" psql -X -U acm_app -d \"$$ACM_DB_NAME\" -h 127.0.0.1 -c 'SELECT 1' >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10

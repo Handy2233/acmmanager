@@ -45,7 +45,7 @@ docker compose run --rm --no-deps app migrate
 
 [Dockerfile](../Dockerfile) 在独立阶段使用 Node 24 构建 Vue、Go 1.26 编译服务端。运行镜像包含应用、静态资源、CA 证书和数据库迁移文件。增加新的前端资源类型或构建输入时，同步核对 [.dockerignore](../.dockerignore) 的白名单。
 
-首次启动会建立 `acm_app` 作为业务数据库所有者，用于迁移和应用连接。它没有集群超级用户、创建角色或创建数据库的权限。健康检查会验证该账号能够以密码连接数据库。
+首次启动会建立 `acm_app` 作为业务数据库所有者，用于迁移和应用连接。它没有集群超级用户、创建角色或创建数据库的权限。健康检查会验证该账号能够以密码连接 `ACM_DB_NAME` 指定的数据库，切换到已还原的数据库后也检查新库。
 
 只对已经人工完整执行原始 `db/schema.sql` 与 `db/metrics.sql`、尚未建立迁移记录的旧库，在核对结构和备份后使用 `app migrate -adopt-baseline`。新数据库直接运行普通迁移。已应用的 SQL 保持不变，后续变更新增迁移文件。
 
@@ -120,12 +120,13 @@ docker compose exec -T app test -r /run/acm-nowcoder-session
 
 ## 升级和备份
 
-在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。以下示例假设正在使用默认库 `acm_manager`。若之前切换过数据库，先把 `live_db` 改为当前应用实际连接的数据库名。
+在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。下例读取运行中的 PostgreSQL 容器所配置的应用数据库名。先确认容器已按当前部署配置启动。
 
 ```bash
 set -euo pipefail
 umask 077
-live_db=acm_manager
+live_db="$(docker compose exec -T postgres printenv ACM_DB_NAME)"
+test -n "$live_db"
 mkdir -p local/backups
 backup="local/backups/$(date -u +%Y%m%dT%H%M%SZ).dump"
 docker image tag "$(docker compose images -q app)" acm-manager:before-upgrade
@@ -161,4 +162,4 @@ docker compose exec -T postgres psql -X -U postgres -d "$restore_db" -v ON_ERROR
 
 [单事务还原](https://www.postgresql.org/docs/18/app-pgrestore.html)失败时不会留下部分还原的数据。将输出与备份时保存的基准核对，抽查一份具体报告和一条成绩，确认会话数为零。演练到此为止，原应用和现用库保持不变。
 
-需要实际回退时，先停止应用写入，保留升级后的数据库与审计记录。核对升级后是否新增成绩或发布报告，避免遗漏。将 `.env` 的 `ACM_IMAGE` 改为 `acm-manager:before-upgrade`，`ACM_DB_NAME` 改为已核实的恢复库名，使用兼容的旧版配置执行 `docker compose up -d --no-build --wait app`。确认登录、角色和报告正确后再恢复服务，补录维护窗口内缺失的已核实变更。不要在排障或回退时删除原数据卷。
+需要实际回退时，先停止应用写入，保留升级后的数据库与审计记录。核对升级后是否新增成绩或发布报告，避免遗漏。将 `.env` 的 `ACM_IMAGE` 改为 `acm-manager:before-upgrade`，`ACM_DB_NAME` 改为已核实的恢复库名，使用兼容的旧版配置执行 `docker compose up -d --no-build --wait postgres app`。确认登录、角色和报告正确后再恢复服务，补录维护窗口内缺失的已核实变更。不要在排障或回退时删除原数据卷。
