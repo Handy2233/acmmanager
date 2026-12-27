@@ -35,6 +35,9 @@ export interface Resource {
   id: Id
 }
 export interface ImportPreview {
+  notice?: string
+  cellRows?: Array<{ row: number; values: string[] }>
+  cellHeaders?: string[]
   batchId: Id
   etag: string
   phase: 'preview' | 'rejected' | 'committed'

@@ -11,7 +11,9 @@ declare module 'vue-router' {
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/members' },
+    { path: '/', redirect: '/contests' },
+    { path: '/contests', component: () => import('./features/contests/ContestsPage.vue'), meta: { roles: ['coach', 'member'], title: '训练赛' } },
+    { path: '/contests/:id(\\d+)', component: () => import('./features/contests/ContestDetailPage.vue'), meta: { roles: ['coach', 'member'] } },
     { path: '/members', component: () => import('./features/members/MembersPage.vue'), meta: { roles: ['coach', 'admin'], title: '成员管理' } },
     { path: '/accounts', component: () => import('./features/accounts/AccountsPage.vue'), meta: { roles: ['coach', 'member'], title: '平台账号' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -20,5 +22,5 @@ export const router = createRouter({
 })
 
 export function homeFor(role: Role): string {
-  return role === 'member' ? '/accounts' : '/members'
+  return role === 'admin' ? '/members' : '/contests'
 }

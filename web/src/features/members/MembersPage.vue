@@ -118,7 +118,7 @@ function save() {
         <span>队内编号</span><input v-model.trim="code" required maxlength="64" autocomplete="off" placeholder="用于登录和成绩匹配">
       </label>
       <label v-if="mode === 'name' || mode === 'create'" class="field">
-        <span>姓名</span><input v-model.trim="name" required maxlength="80" autocomplete="off">
+        <span>姓名</span><input v-model.trim="name" required maxlength="48" autocomplete="off">
       </label>
       <label v-if="isAdmin && mode === 'create'" class="field">
         <span>角色</span><select v-model="role"><option v-for="(label, key) in roles" :key="key" :value="key">{{ label }}</option></select>

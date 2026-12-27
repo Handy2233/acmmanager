@@ -44,4 +44,8 @@ dialog::backdrop { background: #05192459; backdrop-filter: blur(2px) }
 .dialog-head h2 { font-size: 19px }
 .dialog-head .icon-button { margin-right: -6px }
 .dialog-content { padding: 4px var(--gutter) 22px }
+.dialog-content :deep(.form-actions) {
+  position: sticky; bottom: 0; z-index: 1; padding: 13px 0;
+  background: var(--card); margin-bottom: -10px
+}
 </style>
