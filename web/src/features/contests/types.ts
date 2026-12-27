@@ -5,6 +5,30 @@ export const rulesets = { icpc: 'ICPC', cf: 'Codeforces', oi: 'OI', ioi: 'IOI', 
 export const phases = { scheduled: '已排期', provisional: '待定榜', final: '已定榜', cancelled: '已取消' }
 export const statuses = { unknown: '待核', present: '出席', absent: '缺席', excused: '请假' }
 export const outcomes = { solved: '赛内通过', attempted: '尝试未过', untried: '未尝试', unknown: '未知' }
+export const difficultyLevels = [
+  {level:1, name:'基础', weight:1},
+  {level:2, name:'提高', weight:1.5},
+  {level:3, name:'进阶', weight:2},
+  {level:4, name:'挑战', weight:2.5},
+]
+
+export function difficultyText(level: number, weight = difficultyLevels[level - 1]?.weight) {
+  const name = difficultyLevels[level - 1]?.name
+  return name && weight ? name + ' ×' + weight.toFixed(1) : '难度待定'
+}
+
+export interface ContestScoring {
+  series: string
+  level: number
+  defaultLevel: number
+  weight: number
+  fullScore: number | null
+  suggestedFullScore: number | null
+  excluded: boolean
+  overridden: boolean
+  reason?: string
+  revision: number
+}
 
 export interface ContestFeed {
   platform: string
@@ -35,6 +59,7 @@ export interface Contest {
   discovered: boolean
   series: string
   collection?: Collection
+  scoring?: ContestScoring
   format: 'solo'
   kind: keyof typeof kinds
   ruleset: keyof typeof rulesets

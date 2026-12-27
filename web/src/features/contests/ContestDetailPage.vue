@@ -17,6 +17,7 @@ import AppealButton from '../reports/AppealButton.vue'
 import type { AppealKind } from '../reports/types'
 import { collected, kinds, myContest, phases, displayPhase, rulesets, statuses, type ContestDetail } from './types'
 import ContestResults from './ContestResults.vue'
+import ScoringPanel from './ScoringPanel.vue'
 import AttendanceDialog from './AttendanceDialog.vue'
 import RosterDialog from './RosterDialog.vue'
 import ResultFacts from './ResultFacts.vue'
@@ -150,6 +151,7 @@ async function save() {
       </div>
       <p class="hint" v-if="c.platform === 'nowcoder' && c.kind !== 'virtual'">按赛时总榜计算，正式参赛和打星成绩均计入，不含赛后练习。</p>
       <p class="hint" v-else-if="c.platform === 'codeforces' && c.kind !== 'virtual'">按官方公开榜计算，不含赛后练习。</p>
+      <ScoringPanel v-if="c.scoring" :contest="c" :score="c.scoring" :editable="editable" :disabled="collecting" @updated="changed" />
       <div v-if="editable && c.discovered && c.phase !== 'final'" class="row between subsection">
         <div>
           <h3>应到名单 · {{ data.attendance.length }} 人</h3>
@@ -158,7 +160,7 @@ async function save() {
         <button v-if="active.length || data.attendance.length" class="button" :disabled="collecting" @click="mode = 'roster'"><Users />设置应到名单</button>
         <RouterLink v-else class="text-button" to="/members">添加队员</RouterLink>
       </div>
-      <div v-if="editable && c.discovered && ended" class="subsection flow">
+      <div v-if="editable && c.discovered && ended && (c.phase !== 'final' || c.collection?.fetchedAt || c.collection?.error)" class="subsection flow">
         <div class="row between">
           <div>
             <h3>自动采集榜单</h3>
@@ -214,7 +216,7 @@ async function save() {
         <h2>比赛题单 <span class="badge">{{ data.problems.length }}</span></h2>
         <span v-if="data.problems.length" class="tag" :class="c.problemListVerified ? 'ok' : 'warn'">{{ c.problemListVerified ? '已核验' : '待核验' }}</span>
       </div>
-      <Feedback v-if="!data.problems.length" :empty="c.discovered && !collected(c) ? '赛后采集榜单时将一并读取可用的题单。' : '未设置比赛题单，本场仅使用总榜成绩。'" />
+      <Feedback v-if="!data.problems.length" :empty="c.discovered && c.phase !== 'final' && c.phase !== 'cancelled' && !collected(c) ? '赛后采集榜单时将一并读取可用的题单。' : '未设置比赛题单，本场仅使用总榜成绩。'" />
       <div v-else class="table-scroll">
         <table class="responsive">
           <thead><tr><th>场内题号</th><th>题目</th><th>来源</th><th>专题</th><th>训练分层</th></tr></thead>

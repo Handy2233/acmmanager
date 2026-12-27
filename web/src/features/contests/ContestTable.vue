@@ -6,7 +6,7 @@ import { isCoach } from '../../api/client'
 import { timestamp } from '../../shared/format'
 import PlatformBadge from '../../components/PlatformBadge.vue'
 import ProblemMatrix from './ProblemMatrix.vue'
-import { collected, currentPhase, displayPhase, type Contest } from './types'
+import { collected, currentPhase, difficultyText, displayPhase, type Contest } from './types'
 
 const props = defineProps<{ items: Contest[]; platforms: Platform[]; compact?: boolean }>()
 const rows = computed(() => props.items.map(c => ({
@@ -49,6 +49,9 @@ function progress(c: Contest) {
         <span class="mini match-sub">
           <span v-if="c.discovered" class="auto">自动</span>
           <span class="series">{{ c.series || platforms.find(p => p.code === c.platform)?.name || c.platform }} · </span>{{ displayPhase(c) }}
+          <span v-if="c.scoring" class="weight" :class="{amber:c.scoring.excluded}">
+            {{ c.scoring.excluded ? '不计加权' : difficultyText(c.scoring.level,c.scoring.weight) }}
+          </span>
           <span class="green" v-if="!isCoach && c.myAttendance === 'unknown'"> · 已安排</span>
           <span class="date-inline">{{ timestamp(c.startsAt,false) }}</span>
         </span>
@@ -92,6 +95,7 @@ function progress(c: Contest) {
 .match-name { display: flex; align-items: center; gap: 11px; min-width: 0 }
 .match-sub { display: block; margin-top: 2px }
 .auto { display: inline-block; font-size: 11px; padding: 0 5px; color: var(--teal); background: var(--mint); border-radius: 4px; margin-right: 4px }
+.weight { display: inline-block; margin-left: 6px; font-weight: 550 }
 .pending { display: block }
 .date-inline { display: none }
 @media(max-width:820px) {
