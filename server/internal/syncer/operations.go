@@ -92,8 +92,8 @@ const syncReportSQL = `WITH accounts AS (
            max(run_after) FILTER (WHERE status='failed' AND kind='sync_account') AS account_failure,
            max(run_after) FILTER (WHERE status='failed' AND kind='refresh_contest') AS contest_failure
     FROM job
-    WHERE kind IN ('sync_account','refresh_contest') AND status<>'done'
-      AND (status<>'failed' OR run_after<=$2)
+    WHERE kind IN ('sync_account','refresh_contest')
+      AND (status IN ('queued','running') OR (status='failed' AND run_after<=$2))
     GROUP BY payload->>'platform'
 )
 SELECT p.platform,coalesce(a.verified,0),coalesce(a.pending,0),coalesce(a.covered,0),coalesce(a.delayed,0),
