@@ -144,6 +144,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry,
 	jobs := syncer.New(pool, registry)
 	jobs.SetContestInterval(contestInterval)
 	jobs.SetAccountInterval(interval)
+	jobs.SetCollectorDir(os.Getenv("ACM_COLLECTOR_DIR"))
 	webDir := env("ACM_WEB_DIR", "web/dist")
 	apiOnly, err := toggle("ACM_API_ONLY", false)
 	if err != nil {

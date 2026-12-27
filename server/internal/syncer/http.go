@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"acmmanager/server/internal/collectors"
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/platform"
 )
@@ -23,6 +24,7 @@ const (
 type Service struct {
 	db              *pgxpool.Pool
 	registry        *platform.Registry
+	collectors      *collectors.Service
 	accountInterval time.Duration
 	contestInterval time.Duration
 	feedWake        map[string]chan struct{}
@@ -30,7 +32,7 @@ type Service struct {
 
 func New(db *pgxpool.Pool, registry *platform.Registry) *Service {
 	s := &Service{
-		db: db, registry: registry, feedWake: make(map[string]chan struct{}),
+		db: db, registry: registry, collectors: collectors.New(db, registry, ""), feedWake: make(map[string]chan struct{}),
 		accountInterval: 30 * time.Minute, contestInterval: 30 * time.Minute,
 	}
 	for _, info := range registry.List() {
@@ -41,7 +43,13 @@ func New(db *pgxpool.Pool, registry *platform.Registry) *Service {
 	return s
 }
 
+// SetCollectorDir must be called before Register and Run.
+func (s *Service) SetCollectorDir(dir string) {
+	s.collectors = collectors.New(s.db, s.registry, dir)
+}
+
 func (s *Service) Register(mux *http.ServeMux) {
+	s.collectors.Register(mux)
 	mux.HandleFunc("POST /api/v1/accounts/{accountId}/sync", s.create(accountJob, "accountId"))
 	mux.HandleFunc("POST /api/v1/contests/{id}/sync", httpx.RequireCoach(s.create(contestJob, "id")))
 	mux.HandleFunc("GET /api/v1/jobs/{jobId}", s.get)
