@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ACM 校队训练系统
-  version: 1.0.0
+  version: 1.1.0
   description: |
     所有业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
     部署时可通过 `ACM_COOKIE_NAME` 调整。除登录外，所有写请求还需附上
@@ -12,7 +12,8 @@ info:
     报表日期按北京时间计算，包含 from 当天，不含 until 当天，跨度为 1 至 366 天。until 最晚为明天，含今天的报告截至计算时点。
     百分比范围为 0 至 100。缺失值使用 null，计数 0 表示有据可查的零或明确的记录条数。
 
-    队员仅可访问本人明细，教练负责训练、复核和发布。管理员可维护系统账号和查询作业状态，
+    队员仅可访问本人明细。组长仍是队员，可额外刷新赛程并管理本人的榜单采集授权。
+    教练负责训练、复核和发布。管理员可维护系统账号、任免组长、撤销授权和查询作业状态，
     不自动获得教练权限。服务端独立校验每次请求。平台能力以已注册的适配器为准。
 
     JSON 请求限制为 1 MiB。常见错误包括 400 参数错误、401 登录失效、403 权限或请求校验失败、
@@ -272,7 +273,9 @@ paths:
       operationId: updateMember
       tags: [名册]
       summary: 更新其他账号的姓名、归档状态或重置密码
-      description: 教练仅管理队员。管理员可以管理其他角色。归档或重置密码时撤销该账号的全部会话。归档同时停用平台绑定，恢复账号后需重新绑定并核验。
+      description: |
+        教练仅管理队员。管理员可以管理其他角色。归档或重置密码时撤销该账号的全部会话。
+        归档同时停用平台绑定、撤销组长职责和采集授权。恢复账号后需重新绑定并核验，原授权不会自动恢复。
       parameters:
         - $ref: '#/components/parameters/Id'
       security: [{ session: [], csrf: [] }]
@@ -297,6 +300,32 @@ paths:
         '429': { $ref: '#/components/responses/Throttled' }
         default: { $ref: '#/components/responses/Failure' }
 
+  /members/{id}/leader:
+    put:
+      operationId: setMemberLeader
+      tags: [名册]
+      summary: 管理员授予或撤销在队队员的组长职责
+      description: |
+        只接受在队的 member 账号，教练、管理员和已归档账号不可设为组长。操作不会改变原有角色。
+        撤销职责时，同时撤销该队员的全部榜单采集授权。再次授予职责后，须由本人重新授权。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnabledInput' }
+      responses:
+        '200':
+          description: 更新后的队员资料
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Member' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
   /platforms:
     get:
       operationId: listPlatforms
@@ -311,8 +340,8 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Platform' }
               example:
-                - { code: nowcoder, name: 牛客, bindAccount: true, syncSubmissions: false, discoverContests: true, syncStandings: true, importKinds: [results, cells, tasks] }
-                - { code: luogu, name: 洛谷, bindAccount: true, syncSubmissions: false, discoverContests: false, syncStandings: false, importKinds: [results] }
+                - { code: nowcoder, name: 牛客, bindAccount: true, syncSubmissions: false, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
+                - { code: luogu, name: 洛谷, bindAccount: true, syncSubmissions: false, discoverContests: false, syncStandings: false, collectorStandings: false, importKinds: [results] }
         default: { $ref: '#/components/responses/Failure' }
   /platforms/{platform}/contests/{externalKey}:
     get:
@@ -441,14 +470,66 @@ paths:
         '404': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
 
+  /collectors:
+    get:
+      operationId: getCollectors
+      tags: [平台与同步]
+      summary: 组长、教练和管理员查看榜单采集授权与归并结果
+      description: |
+        组长只可查看本人可授权的账号，以及自动收录赛事中不含其他组长身份的归并摘要。
+        教练和管理员可查看各来源的授权状态。externalKey 仅向账号本人显示，本接口不返回会话文件和个人成绩。
+        当平台提供可信的榜单版本时间时，仅比较最新版本。时间未知时保留 null，不以本地采集时间推断新旧。
+        同一来源的重复行不增加票数。不同来源有争议时，需要同一组严格多数来源共同支持争议字段。
+        无法确定时整批待核，保留此前已核验的赛果。
+      responses:
+        '200':
+          description: 可见的授权来源和近期归并摘要
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectorOverview' }
+        '403': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /collectors/{accountId}:
+    put:
+      operationId: setCollectorGrant
+      tags: [平台与同步]
+      summary: 组长本人管理采集授权，管理员可撤销授权
+      description: |
+        accountId 是平台账号绑定的校内编号。只有本人可为已核验的绑定开启授权。教练只读，管理员不能代为开启。
+        开启授权时不要求已配置会话文件。运维在服务端配置 `ACM_COLLECTOR_DIR/<平台>/<授权编号>.session`。
+        客户端只提交 enabled，不上传账号口令、Cookie 或会话内容。授权成功后重新读取 GET /collectors 确认就绪状态。
+        重新授权会分配新的 grantId，不能沿用旧授权文件。账号停用或撤销核验也会终止授权。
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnabledInput' }
+      responses:
+        '200':
+          description: 返回平台账号绑定的 accountId，授权编号另见来源记录中的 grantId
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Resource' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
   /contest-feeds:
     get:
       operationId: listContestFeeds
       tags: [平台与同步]
-      summary: 教练查看比赛日程的最近刷新状态
+      summary: 教练或在队组长查看比赛日程的最近刷新状态
       description: |
         只列出有日程发现能力的平台。牛客覆盖周赛、月赛、练习赛和挑战赛，Codeforces 覆盖带 Div. 分区的个人赛。
-        校队日程与单场赛果分开采集。单场榜单进度见比赛的 collection 字段。
+        校队日程与单场赛果分开采集。教练可在比赛的 collection 字段中查看单场榜单进度。
       responses:
         '200':
           description: 各平台日程刷新状态
@@ -463,10 +544,11 @@ paths:
     post:
       operationId: refreshContestFeed
       tags: [平台与同步]
-      summary: 教练请求刷新指定平台的比赛日程
+      summary: 教练或在队组长请求刷新指定平台的比赛日程
       description: |
         后台查询近期和即将开始的系列赛。同一平台的在途请求会合并。刷新后一分钟内再次请求可能返回 429。
         关闭定时刷新后仍可手动请求。通过 GET /contest-feeds 查看进度。
+        刷新日程不会直接发布成绩。组长不获得单场同步、成绩确认、点名或报告发布权限。
       parameters:
         - name: platform
           in: path
@@ -1363,7 +1445,7 @@ components:
           type: string
           description: |
             常见错误有 LOGIN_REQUIRED、SESSION_EXPIRED、CSRF_INVALID、CROSS_ORIGIN、PASSWORD_CHANGE_REQUIRED、
-            FORBIDDEN、INVALID_ID、INVALID_JSON、TOO_LARGE、NOT_FOUND、CONFLICT、STALE_PREVIEW、
+            FORBIDDEN、INVALID_ID、INVALID_LEADER、INVALID_COLLECTOR、INVALID_JSON、TOO_LARGE、NOT_FOUND、CONFLICT、STALE_PREVIEW、
             REVIEW_CONFLICT、REVIEW_REQUIRED、INVALID_ROSTER、ALREADY_EXISTS、INVALID_SELECTION、INVALID_SCORING、STALE_SCORING、
             CAPABILITY_UNSUPPORTED 和 INTERNAL。
         message: { type: string }
@@ -1412,9 +1494,15 @@ components:
       type: string
       minLength: 1
       maxLength: 48
+    EnabledInput:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean, description: true 表示开启，false 表示撤销 }
     Member:
       type: object
-      required: [id, code, displayName, role, archived, mustChangePassword]
+      required: [id, code, displayName, role, archived, mustChangePassword, isLeader]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         code: { $ref: '#/components/schemas/MemberCode' }
@@ -1422,6 +1510,7 @@ components:
         role: { type: string, enum: [member, coach, admin] }
         archived: { type: boolean }
         mustChangePassword: { type: boolean }
+        isLeader: { type: boolean, description: 在队队员兼任组长时为 true，role 仍为 member }
     MemberBatchInput:
       type: object
       additionalProperties: false
@@ -1485,7 +1574,7 @@ components:
       enum: [results, cells, tasks]
     Platform:
       type: object
-      required: [code, name, bindAccount, syncSubmissions, discoverContests, syncStandings, importKinds]
+      required: [code, name, bindAccount, syncSubmissions, discoverContests, syncStandings, collectorStandings, importKinds]
       properties:
         code: { $ref: '#/components/schemas/PlatformCode' }
         name: { type: string, minLength: 1 }
@@ -1493,6 +1582,7 @@ components:
         syncSubmissions: { type: boolean }
         discoverContests: { type: boolean, description: 该平台支持自动发现比赛日程 }
         syncStandings: { type: boolean }
+        collectorStandings: { type: boolean, description: 平台支持使用经组长本人授权的服务端会话采集赛时榜单 }
         importKinds:
           type: array
           uniqueItems: true
@@ -1565,6 +1655,67 @@ components:
         failed24h: { type: integer, minimum: 0, description: 近 24 小时已停止重试的失败作业数 }
         lastFailure: { type: string, description: 最近失败的账号或手动榜单作业类别，没有失败记录时为空字符串 }
         lastFailureAt: { type: string, format: date-time, nullable: true }
+    CollectorOverview:
+      type: object
+      required: [configured, platforms, sources, recent]
+      properties:
+        configured: { type: boolean, description: 服务端是否配置采集会话目录 }
+        platforms:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/PlatformCode' }
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/CollectorSource' }
+        recent:
+          type: array
+          maxItems: 30
+          description: 按本地观察时间倒序排列的归并摘要
+          items: { $ref: '#/components/schemas/CollectionSummary' }
+    CollectorSource:
+      type: object
+      required: [accountId, memberId, memberCode, displayName, platform, verified, grantId, enabled, ready, status, checkedAt, succeededAt]
+      additionalProperties: false
+      properties:
+        accountId: { $ref: '#/components/schemas/Id' }
+        memberId: { $ref: '#/components/schemas/Id' }
+        memberCode: { $ref: '#/components/schemas/MemberCode' }
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+        platform: { $ref: '#/components/schemas/PlatformCode' }
+        externalKey: { type: string, description: 规范化后的外站账号标识，仅本人可见 }
+        verified: { type: boolean, description: 队员的账号绑定是否已核验 }
+        grantId: { $ref: '#/components/schemas/MaybeId' }
+        enabled: { type: boolean, description: 本人已授权此账号参与采集 }
+        ready: { type: boolean, description: 当前具备尝试采集所需的授权和会话配置 }
+        status:
+          type: string
+          enum: [pending, 'off', unconfigured, ready, ok, expired, mismatch, error, limited]
+          description: 依次为待核验、未授权、会话未配置、就绪、成功、会话失效、身份不符、采集失败和范围受限
+        checkedAt: { type: string, format: date-time, nullable: true }
+        succeededAt: { type: string, format: date-time, nullable: true }
+    CollectionSummary:
+      type: object
+      required: [contestId, title, platform, observedAt, updatedAt, total, success, failed, conflicts, duplicates, method, status]
+      additionalProperties: false
+      properties:
+        contestId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        platform: { $ref: '#/components/schemas/PlatformCode' }
+        observedAt: { type: string, format: date-time, description: 本次采集的本地观察时间 }
+        updatedAt: { type: string, format: date-time, nullable: true, description: 平台提供的可信榜单版本时间，未知为 null }
+        total: { type: integer, minimum: 1, description: 本轮来源总数 }
+        success: { type: integer, minimum: 0, description: 采集成功的来源数 }
+        failed: { type: integer, minimum: 0, description: 采集失败的来源数 }
+        conflicts: { type: integer, minimum: 0, description: 无法判定的队员数，整场元数据矛盾可记为 1 }
+        duplicates: { type: integer, minimum: 0, description: 参与归并的榜单中，同一队员重复出现的额外行数 }
+        method:
+          type: string
+          enum: [single, latest, consensus, unanimous, complementary, conflict, none]
+          description: 依次为单来源、可信最新版本、严格多数、一致、互补、冲突和无可用来源
+        status:
+          type: string
+          enum: [success, partial, conflict, failed, stale]
+          description: 依次为成功、部分成功、冲突待核、失败和版本过旧
     ContestFeed:
       type: object
       required: [platform, enabled, intervalSeconds, checkedAt, syncedAt, eventCount, error, refreshing]
