@@ -128,53 +128,60 @@ func (s *service) session(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, 200, r.Context().Value(sessionKey{}).(session))
 }
 
-// Never trust forwarded IP headers from direct clients. Bound both hashing
-// concurrency and the per-IP / per-account login counter lifetime.
+// The team may share a proxy or campus IP. Charge only failed credentials
+// to this budget, independently of the concurrency limit on hashing.
+func (s *service) limited(r *http.Request, key string, failed bool) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	if len(s.attempts) >= 2000 {
+		for k, v := range s.attempts {
+			if !v.until.After(now) {
+				delete(s.attempts, k)
+			}
+		}
+	}
+	if len(s.attempts) >= 5000 {
+		return true
+	}
+	for _, c := range []struct {
+		key   string
+		limit int
+	}{{host, 160}, {host + "|" + key, 12}} {
+		v := s.attempts[c.key]
+		if !v.until.After(now) {
+			v = counter{until: now.Add(5 * time.Minute)}
+		}
+		if v.n >= c.limit {
+			return true
+		}
+		if failed {
+			v.n++
+			s.attempts[c.key] = v
+		}
+	}
+	return false
+}
+
 func (s *service) reserve(w http.ResponseWriter, r *http.Request, key string) bool {
-	if key != "" {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			host = r.RemoteAddr
-		}
-		s.mu.Lock()
-		now := time.Now()
-		if len(s.attempts) >= 2000 {
-			for k, v := range s.attempts {
-				if !v.until.After(now) {
-					delete(s.attempts, k)
-				}
-			}
-		}
-		blocked := len(s.attempts) >= 5000
-		for _, c := range []struct {
-			key   string
-			limit int
-		}{{host, 160}, {host + "|" + key, 12}} {
-			v := s.attempts[c.key]
-			if now.After(v.until) {
-				v = counter{until: now.Add(5 * time.Minute)}
-			}
-			if v.n >= c.limit {
-				blocked = true
-			}
-			if !blocked {
-				v.n++
-				s.attempts[c.key] = v
-			}
-		}
-		s.mu.Unlock()
-		if blocked {
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		if key != "" && s.limited(r, key, false) {
+			s.release()
 			w.Header().Set("Retry-After", "300")
 			httpx.Error(w, r, 429, "SLOW_DOWN", "尝试次数过多，请稍后再试")
 			return false
 		}
-	}
-	select {
-	case s.hashSlots <- struct{}{}:
 		return true
 	case <-r.Context().Done():
 		return false
-	default:
+	case <-timer.C:
 		w.Header().Set("Retry-After", "2")
 		httpx.Error(w, r, 429, "BUSY", "当前登录请求较多，请稍后重试")
 		return false
@@ -207,6 +214,7 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !matches(in.Password, hash) || u.ID == 0 {
+		s.limited(r, in.Code, true)
 		deny()
 		return
 	}
@@ -273,6 +281,7 @@ func (s *service) password(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validPassword(in.CurrentPassword) || !matches(in.CurrentPassword, old) {
+		s.limited(r, "password:"+u.Code, true)
 		httpx.Error(w, r, 422, "INVALID_PASSWORD", "原密码不正确")
 		return
 	}

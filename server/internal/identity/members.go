@@ -181,8 +181,18 @@ func (s *service) update(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		var disabled int64
+		if u.Archived {
+			// Do not leave hidden active bindings that block future verification.
+			// Historical observations remain associated with their original owner.
+			cmd, err := tx.Exec(ctx, "UPDATE oj_account SET disabled_at=now() WHERE member_id=$1 AND disabled_at IS NULL", id)
+			if err != nil {
+				return err
+			}
+			disabled = cmd.RowsAffected()
+		}
 		return httpx.Audit(ctx, tx, actor.ID, "member.update", "member:"+asText(id), map[string]any{
-			"nameChanged": in.DisplayName != nil, "passwordReset": hash != nil, "archived": u.Archived})
+			"nameChanged": in.DisplayName != nil, "passwordReset": hash != nil, "archived": u.Archived, "disabledBindings": disabled})
 	})
 	if err != nil {
 		failure(w, r, err)
