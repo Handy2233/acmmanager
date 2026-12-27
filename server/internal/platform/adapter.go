@@ -36,6 +36,9 @@ type SubmissionPage struct {
 // the platform, account and batch IDs based on the job it dispatched.
 type Submission struct {
 	ExternalID, ProblemKey string
+	ProblemName            string
+	Topics                 []string
+	NativeDifficulty       string
 	SubmittedAt            time.Time
 	Mode, Verdict          string
 	Final                  bool
