@@ -3,9 +3,12 @@ package evaluation
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"acmmanager/server/internal/performance"
 )
 
 type Day struct {
@@ -27,15 +30,16 @@ type Topic struct {
 }
 
 type GrowthReport struct {
-	Meta        Meta     `json:"meta"`
-	ActiveDays  *int     `json:"activeDays"`
-	FirstSolves *int     `json:"firstSolves"`
-	Contests    int      `json:"contests"`
-	Daily       []Day    `json:"daily"`
-	Solves      []Solve  `json:"solves"`
-	Topics      []Topic  `json:"topics"`
-	Upsolve     Rate     `json:"upsolve"`
-	NextActions []string `json:"nextActions"`
+	Performance performance.Report `json:"performance"`
+	Meta        Meta               `json:"meta"`
+	ActiveDays  *int               `json:"activeDays"`
+	FirstSolves *int               `json:"firstSolves"`
+	Contests    int                `json:"contests"`
+	Daily       []Day              `json:"daily"`
+	Solves      []Solve            `json:"solves"`
+	Topics      []Topic            `json:"topics"`
+	Upsolve     Rate               `json:"upsolve"`
+	NextActions []string           `json:"nextActions"`
 }
 
 func days(from, until time.Time, observed map[string]int) []Day {
@@ -124,6 +128,11 @@ func Growth(ctx context.Context, tx pgx.Tx, memberID int64, from, until, asOf ti
 		out.ActiveDays = &active
 		out.FirstSolves = &solved
 	}
+	reports, err := performance.Read(ctx, tx, memberID, from, until, asOf)
+	if err != nil {
+		return GrowthReport{}, err
+	}
+	out.Performance = reports[strconv.FormatInt(memberID, 10)]
 	out.NextActions = out.actions()
 	return out, nil
 }

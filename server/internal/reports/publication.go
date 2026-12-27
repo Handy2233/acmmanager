@@ -255,13 +255,17 @@ const growthEvidence = `SELECT jsonb_build_object(
      AND d.practiced_on<($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date
      AND d.practiced_on<=($4::timestamptz AT TIME ZONE 'Asia/Shanghai')::date),
  'contests',(SELECT jsonb_agg(jsonb_build_object('contestId',c.id::text,'batchId',r.batch_id::text,
-      'rank',r.rank_no,'verified',c.problem_list_verified,'problems',(
+      'rank',r.rank_no,'score',r.score,'solved',r.solved,'verified',c.problem_list_verified,
+      'platform',c.platform,'externalKey',c.external_key,'platformFullScore',c.platform_full_score,
+      'scoringRevision',coalesce(cs.revision,0),'scoringLevel',cs.level,'manualFullScore',cs.full_score,
+      'excluded',coalesce(cs.excluded,false),'problems',(
           SELECT jsonb_agg(jsonb_build_object('problemId',p.id::text,'band',p.band,'topics',p.topics,
                  'outcome',coalesce(rc.outcome,'unknown'),'batchId',rc.batch_id::text) ORDER BY cp.label)
           FROM contest_problem cp JOIN problem p ON p.id=cp.problem_id
           LEFT JOIN result_cell rc ON rc.contest_id=cp.contest_id AND rc.label=cp.label AND rc.entry_key=r.entry_key
           WHERE cp.contest_id=c.id)) ORDER BY c.id)
     FROM result r JOIN contest c ON r.contest_id=c.id JOIN source_batch b ON b.id=r.batch_id AND b.phase='committed'
+    LEFT JOIN contest_scoring cs ON cs.contest_id=c.id
     WHERE r.member_id=$1 AND c.format='solo' AND c.phase='final' AND c.kind<>'virtual'
       AND c.ends_at>=$2 AND c.ends_at<$3 AND c.ends_at<=$4),
  'upsolve',(SELECT jsonb_agg(jsonb_build_object('taskId',t.id::text,'decision',t.decision,'dueAt',t.due_at) ORDER BY t.id)

@@ -509,6 +509,38 @@ paths:
         '409': { $ref: '#/components/responses/Failure' }
         '422': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
+  /contests/{id}/scoring:
+    put:
+      operationId: updateContestScoring
+      tags: [训练赛]
+      summary: 教练调整单场比赛的难度、满分和计分范围
+      description: |
+        适用于可识别的牛客系列赛和 Codeforces Div. 个人赛，排除虚拟赛和已取消的场次。
+        level 为 0 时采用系列默认难度。OI 或 IOI 赛制可填写经核实的满分，其他赛制须传 null。
+        纳入统计的比赛所设满分不能低于已登记的得分。无论调整或恢复默认值都须提供理由。
+        提交最近一次读取的 scoring.revision，初始为 0。若其他教练已经修改，返回 409，请刷新后复核。
+        成功后按返回的场次 ID 重新查询比赛。此操作不改动原始成绩和已发布的报告。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContestScoringInput' }
+            example:
+              level: 0
+              fullScore: null
+              excluded: false
+              reason: 复核赛制后恢复系列默认值
+              revision: 1
+      responses:
+        '200': { $ref: '#/components/responses/Resource' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '404': { $ref: '#/components/responses/Failure' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
   /contests/{id}/attendance:
     put:
       operationId: setAttendance
@@ -679,7 +711,8 @@ paths:
       tags: [任务与小结]
       summary: 教练向一名或多名队员布置同一任务
       description: |
-        日常训练指定平台和题号。补题指定已定榜的个人赛和场内题目，需在参赛名单内且赛前、赛内均未确认通过。
+        日常训练指定平台和题号。补题指定已定榜的个人赛和场内题目。
+        队员须有本场已确认的个人成绩或列入应到名单，且赛前、赛内均未确认通过该题。
         补题默认从比赛结束开始，持续 168 小时。窗口左闭右开。任一队员校验失败则整批回滚。
       security: [{ session: [], csrf: [] }]
       requestBody:
@@ -793,7 +826,9 @@ paths:
       operationId: getOverview
       tags: [成长与考核]
       summary: 教练查看全队训练汇总
-      description: 统计在队队员，包含暂无训练记录的成员。全队首解按队员和统一题号去重，补题已包含在任务中。
+      description: |
+        统计在队队员，包含暂无训练记录的成员。全队首解按队员和统一题号去重，补题已包含在任务中。
+        每位队员的 performance 分别返回牛客、Codeforces 和两平台合计的加权比赛表现。
       parameters:
         - $ref: '#/components/parameters/From'
         - $ref: '#/components/parameters/Until'
@@ -809,7 +844,9 @@ paths:
       operationId: getGrowth
       tags: [成长与考核]
       summary: 本人或教练查询在队队员的个人成长
-      description: 先在全部可见历史中确定首次通过日期，再筛选本期。无已核实日常训练数据且覆盖不足时，活跃天数和首解总数为空。
+      description: |
+        先在全部可见历史中确定首次通过日期，再筛选本期。无已核实日常训练数据且覆盖不足时，活跃天数和首解总数为空。
+        performance 包含计分规则版本、分平台汇总、逐场分值及未计分原因。
       parameters:
         - $ref: '#/components/parameters/Member'
         - $ref: '#/components/parameters/From'
@@ -868,7 +905,9 @@ paths:
       operationId: createSelection
       tags: [选拔组队]
       summary: 教练创建并锁定个人选拔范围
-      description: 候选人须在每场应到名单内。排除团队赛、虚拟赛、取消场次、重复外部比赛及已核验的相同题集。建议选用至少三场共同个人赛。
+      description: |
+        每位候选人在每一场均须有已确认的个人成绩或列入该场应到名单。自愿参赛者无需补记考勤。
+        排除团队赛、虚拟赛、取消场次、重复外部比赛及已核验的相同题集。建议选用至少三场共同个人赛。
       security: [{ session: [], csrf: [] }]
       requestBody:
         required: true
@@ -1153,7 +1192,8 @@ components:
           description: |
             常见错误有 LOGIN_REQUIRED、SESSION_EXPIRED、CSRF_INVALID、CROSS_ORIGIN、PASSWORD_CHANGE_REQUIRED、
             FORBIDDEN、INVALID_ID、INVALID_JSON、TOO_LARGE、NOT_FOUND、CONFLICT、STALE_PREVIEW、
-            REVIEW_CONFLICT、REVIEW_REQUIRED、INVALID_SELECTION、CAPABILITY_UNSUPPORTED 和 INTERNAL。
+            REVIEW_CONFLICT、REVIEW_REQUIRED、INVALID_SELECTION、INVALID_SCORING、STALE_SCORING、
+            CAPABILITY_UNSUPPORTED 和 INTERNAL。
         message: { type: string }
         requestId: { type: string }
     Id:
@@ -1342,6 +1382,50 @@ components:
               name: { type: string, maxLength: 160 }
               topics: { $ref: '#/components/schemas/Topics' }
               band: { type: string, maxLength: 32 }
+    DifficultyLevel:
+      type: integer
+      enum: [1, 2, 3, 4]
+      description: 难度由低到高分为四级
+    ContestWeight:
+      type: number
+      enum: [1, 1.5, 2, 2.5]
+      description: 难度 1 至 4 级依次对应 1、1.5、2、2.5 倍
+    FullScore:
+      type: number
+      nullable: true
+      minimum: 0
+      exclusiveMinimum: true
+      maximum: 1000000000
+      description: 正数表示整场满分，未知或未指定时为 null
+    ContestScoringInput:
+      type: object
+      additionalProperties: false
+      required: [level, fullScore, excluded, reason, revision]
+      properties:
+        level: { type: integer, minimum: 0, maximum: 4, description: 0 表示使用默认难度 }
+        fullScore: { $ref: '#/components/schemas/FullScore' }
+        excluded: { type: boolean, description: 为 true 时本场不参与加权表现统计 }
+        reason: { type: string, minLength: 1, maxLength: 240, pattern: '\S' }
+        revision: { type: integer, minimum: 0, description: 来自最近一次读取的评分配置 }
+    ContestScoring:
+      type: object
+      description: |
+        仅在能识别牛客系列赛或 Codeforces 分区的非虚拟个人赛中提供。原始成绩与计分设置分开保存。
+        牛客周赛、月赛、练习赛和挑战赛的默认等级依次为 1、2、3、4。
+        Codeforces Div. 4 至 Div. 1 的默认等级依次为 1 至 4。Div. 1 + Div. 2 合场为 3 级，Educational 按分区取值。
+        suggestedFullScore 为平台提供的满分。fullScore 为当前采用的满分，未指定时沿用平台建议。
+      required: [series, level, defaultLevel, weight, fullScore, suggestedFullScore, excluded, overridden, revision]
+      properties:
+        series: { type: string, description: 计分所用的系列或分区 }
+        level: { $ref: '#/components/schemas/DifficultyLevel' }
+        defaultLevel: { $ref: '#/components/schemas/DifficultyLevel' }
+        weight: { $ref: '#/components/schemas/ContestWeight' }
+        fullScore: { $ref: '#/components/schemas/FullScore' }
+        suggestedFullScore: { $ref: '#/components/schemas/FullScore' }
+        excluded: { type: boolean }
+        overridden: { type: boolean, description: 当前是否采用教练的自定义设置 }
+        reason: { type: string, maxLength: 240, description: 调整理由，仅教练可见 }
+        revision: { type: integer, minimum: 0, description: 初始值为 0，恢复默认设置后仍保留修订号 }
     Contest:
       type: object
       required: [id, eventKey, title, platform, externalKey, format, kind, ruleset, startsAt, endsAt, phase, problemListVerified, discovered, series, expected, present, pending, resultCount, myAttendance, myResult]
@@ -1361,6 +1445,7 @@ components:
         discovered: { type: boolean, description: 此场次是否由平台日程自动收录 }
         series: { type: string, description: 自动收录的系列或分区名称，手工场次为空字符串 }
         collection: { $ref: '#/components/schemas/ContestCollection' }
+        scoring: { $ref: '#/components/schemas/ContestScoring' }
         expected: { type: integer, minimum: 0, description: 应到人数，排除已准假的队员 }
         present: { $ref: '#/components/schemas/Count' }
         pending: { $ref: '#/components/schemas/Count' }
@@ -1609,6 +1694,60 @@ components:
           band: { type: string, nullable: true }
           contests: { $ref: '#/components/schemas/Count' }
           rate: { $ref: '#/components/schemas/Rate' }
+    PerformanceMetric:
+      type: object
+      description: |
+        按有效场次汇总。points 为加权分之和，average 为加权分之和除以总权重。
+        没有有效成绩时返回空分值。计算中不对中间结果取整，返回分值时四舍五入至小数点后两位。
+      required: [rounds, weight, points, average]
+      properties:
+        rounds: { type: integer, minimum: 0, description: 有效计分场次 }
+        weight: { type: number, minimum: 0, description: 有效计分场次的权重之和 }
+        points: { type: number, minimum: 0, nullable: true, description: 累计加权分，可超过单场最高分 }
+        average: { $ref: '#/components/schemas/Percent' }
+    PerformanceSummary:
+      type: object
+      required: [nowcoder, codeforces, combined, skipped]
+      properties:
+        nowcoder: { $ref: '#/components/schemas/PerformanceMetric' }
+        codeforces: { $ref: '#/components/schemas/PerformanceMetric' }
+        combined: { $ref: '#/components/schemas/PerformanceMetric' }
+        skipped: { type: integer, minimum: 0, description: 未纳入加权计算的场次数 }
+    PerformanceDetail:
+      type: object
+      description: |
+        OI 或 IOI 赛制有明确满分时按原始得分计算。没有满分时按已核实的通过数和已核验题单计算。
+        有效场次的基础分为完成比例乘以 100，加权分为基础分乘以难度权重。名次只用于查阅。
+        未定榜、缺少依据、重复计入同一平台比赛或教练主动排除时跳过本场，原因见 note。
+        两项分值均四舍五入至小数点后两位，缺少计分依据时保留空值。
+      required: [contestId, title, platform, series, endsAt, level, weight, overridden, rank, metric, obtained, maximum, base, points, note]
+      properties:
+        contestId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        platform: { type: string, enum: [nowcoder, codeforces] }
+        series: { type: string }
+        endsAt: { type: string, format: date-time }
+        level: { $ref: '#/components/schemas/DifficultyLevel' }
+        weight: { $ref: '#/components/schemas/ContestWeight' }
+        overridden: { type: boolean }
+        rank: { type: integer, nullable: true, minimum: 1 }
+        metric: { type: string, enum: [score, solved, none], description: 依次为原始得分、通过数和无计分指标 }
+        obtained: { type: number, nullable: true, description: 本人原始得分或通过题数 }
+        maximum: { type: number, nullable: true, description: 与 obtained 对应的满分或题目总数 }
+        base: { $ref: '#/components/schemas/Percent' }
+        points: { type: number, nullable: true, minimum: 0, maximum: 250 }
+        note: { type: string, description: 计分说明或未计分原因 }
+    GrowthPerformance:
+      description: 个人成长报告的比赛表现。早期发布的成长报告可能没有这一项。
+      allOf:
+        - $ref: '#/components/schemas/PerformanceSummary'
+        - type: object
+          required: [version, details]
+          properties:
+            version: { type: string, description: 计分规则版本 }
+            details:
+              type: array
+              items: { $ref: '#/components/schemas/PerformanceDetail' }
     Overview:
       type: object
       description: 全队日常训练按已记录事实汇总。meta.sources 给出按平台和渠道统计的日常训练覆盖情况，空数组表示没有可核实来源。
@@ -1625,7 +1764,7 @@ components:
           type: array
           items:
             type: object
-            required: [memberId, hasPracticeData, firstSolves, activeDays, contests, attendance, tasks]
+            required: [memberId, hasPracticeData, firstSolves, activeDays, contests, attendance, tasks, performance]
             properties:
               memberId: { $ref: '#/components/schemas/Id' }
               hasPracticeData:
@@ -1636,6 +1775,7 @@ components:
               contests: { $ref: '#/components/schemas/Count' }
               attendance: { $ref: '#/components/schemas/Rate' }
               tasks: { $ref: '#/components/schemas/Rate' }
+              performance: { $ref: '#/components/schemas/PerformanceSummary' }
         topics: { $ref: '#/components/schemas/TopicRates' }
     Growth:
       type: object
@@ -1658,6 +1798,7 @@ components:
         topics: { $ref: '#/components/schemas/TopicRates' }
         upsolve: { $ref: '#/components/schemas/Rate' }
         nextActions: { type: array, items: { type: string } }
+        performance: { $ref: '#/components/schemas/GrowthPerformance' }
     Assessment:
       type: object
       required: [meta, attendance, tasks, upsolve, pending]
