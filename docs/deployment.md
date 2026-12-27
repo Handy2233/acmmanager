@@ -1,0 +1,164 @@
+# 部署、升级与恢复
+
+部署主机使用 Linux 容器、Docker Engine 和 **Docker Compose 2.23.1 或更新版本**。初始数据库角色通过 [Compose 内联配置](https://docs.docker.com/reference/compose-file/configs/) 创建。下文命令在仓库根目录用 Bash 运行。
+
+[Compose](../compose.yaml) 只启动 `postgres` 和 `app`。PostgreSQL 18 使用内部网络和命名卷 `pgdata`，不发布数据库端口。Go 进程以 UID/GID 10001 运行，同时提供 Vue 页面、API 与后台同步。宿主机固定监听 `127.0.0.1`，默认端口 8080。正式访问由同机 HTTPS 反向代理转发。
+
+## 首次启动
+
+### 1. 设置部署环境
+
+从[配置模板](../.env.example)生成新的 `.env`，脚本遇到已有文件会停止。两个不同密码分别用于 PostgreSQL 维护账号与应用数据库角色。这里生成的十六进制随机串无须 URL 转义。
+
+```bash
+(
+  set -eu
+  umask 077
+  test ! -e .env || { echo '.env 已存在，请保留原配置' >&2; exit 1; }
+  db_admin=$(openssl rand -hex 32)
+  db_app=$(openssl rand -hex 32)
+  while IFS= read -r line; do
+    case "$line" in
+      POSTGRES_PASSWORD=) printf 'POSTGRES_PASSWORD=%s\n' "$db_admin" ;;
+      ACM_DB_PASSWORD=)   printf 'ACM_DB_PASSWORD=%s\n' "$db_app" ;;
+      *)                  printf '%s\n' "$line" ;;
+    esac
+  done < .env.example > .env
+)
+docker compose config -q
+```
+
+`.env`、数据库备份和平台会话均只供部署管理员使用，禁止提交或公开。数据库密码以容器环境变量注入，能访问 Docker 管理接口的人员也可能读取。检查配置用 `docker compose config -q`，不要分享未经脱敏的完整配置、容器环境或日志。生产环境应限制 Docker 管理权限，并将密钥另行保管。
+
+- `ACM_SECURE_COOKIE=true` 用于 HTTPS。仅在开发机通过本地 HTTP 试用时改为 `false`，恢复 HTTPS 后重新创建应用容器。
+- `ACM_CODEFORCES` 与 `ACM_NOWCODER` 是各自的远程能力开关。`ACM_SYNC_INTERVAL=30m` 为账号数据同步周期，设为 `0s` 时关闭定时扫描，保留手动同步。详见 [Codeforces 接入](codeforces.md)。
+- `ACM_DB_NAME` 默认 `acm_manager`，只在切换到已经还原的数据库时修改。应用使用 `postgres://acm_app@postgres:5432/acm_manager?sslmode=disable`，密码由 `PGPASSWORD` 提供。该地址仅适用于同机 Compose 私有网络，跨主机数据库应按实际环境配置 TLS。
+- 使用 [PostgreSQL 18 官方镜像](https://hub.docker.com/_/postgres) 时数据卷挂在 `/var/lib/postgresql`。固定 Compose 项目名或仓库目录，避免意外创建不同的空卷。初始化配置和密码仅对空卷生效。已有数据库轮换密码时必须同时更新数据库角色和部署配置。
+
+### 2. 构建和初始化
+
+```bash
+docker compose build app
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps app migrate
+```
+
+[Dockerfile](../Dockerfile) 在独立阶段使用 Node 24 构建 Vue、Go 1.26 编译服务端。运行镜像包含应用、静态资源、CA 证书和数据库迁移文件。增加新的前端资源类型或构建输入时，同步核对 [.dockerignore](../.dockerignore) 的白名单。
+
+首次启动会建立 `acm_app` 作为业务数据库所有者，用于迁移和应用连接。它没有集群超级用户、创建角色或创建数据库的权限。健康检查会验证该账号能够以密码连接数据库。
+
+只对已经人工完整执行原始 `db/schema.sql` 与 `db/metrics.sql`、尚未建立迁移记录的旧库，在核对结构和备份后使用 `app migrate -adopt-baseline`。新数据库直接运行普通迁移。已应用的 SQL 保持不变，后续变更新增迁移文件。
+
+### 3. 创建负责人与教练
+
+以下命令在终端内隐藏输入密码，每次只向临时创建账号的容器传入一个初始密码。密码为 10 至 72 字节。账号编号可自行替换。
+
+```bash
+create_acm_staff() (
+  set -eu
+  read -r -s -p "请输入 $1 的独立密码 " ACM_INITIAL_PASSWORD
+  printf '\n'
+  export ACM_INITIAL_PASSWORD
+  docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app \
+    create-user -code "$1" -name "$2" -role "$3"
+)
+create_acm_staff ADMIN01 系统管理员 admin
+create_acm_staff COACH01 校队教练 coach
+```
+
+管理员维护账号，教练负责比赛、复核和考核发布。使用各自的个人账号，不共用密码。应用日常启动不需要初始密码。已有账号无需在升级时再次创建。
+
+### 4. 启动与检查
+
+```bash
+docker compose up -d --no-build --wait app
+docker compose ps
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+若改过 `ACM_PORT`，同步调整检查地址。`/healthz` 返回 `{"status":"ok"}` 表示服务可以访问数据库。还要从实际访问域名打开首页，分别用教练和队员身份验证登录、名册权限和一场比赛的成绩展示。
+
+同机 HTTPS 代理应保留原请求的 Host，并将页面、静态资源、API 全部转发到同一地址。以下为已有 TLS 站点中的 Nginx 片段。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 6m;
+    proxy_read_timeout 65s;
+}
+```
+
+## 可选的牛客专用账号
+
+`ACM_NOWCODER_SCHOOL` 填写平台显示的完整学校名称。学校过滤会使名册中学校未填写或写法不一致的账号缺失，验收时要核对范围。默认不提供会话文件，数据范围受公开接口限制。
+
+如需使用经授权的校队专用账号，在部署机的 `local/nowcoder.session` 单独保管单行 HTTP Cookie 内容，省略头部字段名。仅允许管理员和容器内的服务账号读取。将以下配置保存到 `local/compose.nowcoder.yaml`，只读挂载该文件。
+
+```yaml
+services:
+  app:
+    volumes:
+      - type: bind
+        source: ./local/nowcoder.session
+        target: /run/acm-nowcoder-session
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+在 Linux 部署机的 `.env` 中添加 `COMPOSE_FILE=compose.yaml:local/compose.nowcoder.yaml`，并把 `ACM_NOWCODER_SESSION_FILE` 设为容器内路径 `/run/acm-nowcoder-session`。按宿主机的 UID 映射设置文件权限。例如，普通 Linux Docker 环境可让文件属于管理员、组为 10001、权限为 0640。不要授予所有用户读取权限。
+
+```bash
+docker compose config -q
+docker compose up -d --no-build --force-recreate --wait app
+docker compose exec -T app test -r /run/acm-nowcoder-session
+```
+
+会话只供服务端访问固定牛客站点。替换会话文件后需重新创建应用容器。停用时移除覆盖文件配置并清空会话文件路径，再重新创建应用。
+
+## 升级和备份
+
+在维护窗口进行。保留可工作的旧镜像、旧版部署配置、备份和对应版本号。以下示例假设正在使用默认库 `acm_manager`。若之前切换过数据库，先把 `live_db` 改为当前应用实际连接的数据库名。
+
+```bash
+set -euo pipefail
+umask 077
+live_db=acm_manager
+mkdir -p local/backups
+backup="local/backups/$(date -u +%Y%m%dT%H%M%SZ).dump"
+docker image tag "$(docker compose images -q app)" acm-manager:before-upgrade
+docker compose build app
+docker compose stop app
+docker compose exec -T postgres pg_dump -U postgres -d "$live_db" \
+  -Fc --no-owner --no-privileges --exclude-table-data=public.app_session > "$backup.part"
+docker compose exec -T postgres pg_restore --list < "$backup.part" > /dev/null
+mv "$backup.part" "$backup"
+docker compose run --rm --no-deps app migrate
+docker compose up -d --no-build --wait app
+```
+
+[自定义格式备份](https://www.postgresql.org/docs/18/app-pgdump.html)不含会话数据，恢复后所有人需重新登录。备份仍含个人训练记录和口令摘要，应加密保存到异机并定期做恢复演练。检查归档目录只能证明目录可读，不能替代恢复验证。若停服后备份失败，先用原镜像和未变更数据库恢复服务，再排查原因。
+
+## 恢复演练与版本回退
+
+保留现用库，另建一个未占用的数据库。还原前确认备份来自可信来源。下面的 `backup` 指向上一步已核实的归档，也可手动设置为其他备份路径。
+
+```bash
+set -euo pipefail
+restore_db="acm_restore_$(date -u +%Y%m%d%H%M%S)"
+docker compose exec -T postgres createdb -U postgres --owner=acm_app "$restore_db"
+docker compose exec -T postgres pg_restore -U postgres --role=acm_app \
+  --single-transaction --no-owner --no-privileges -d "$restore_db" < "$backup"
+docker compose exec -T postgres psql -X -U postgres -d "$restore_db" -v ON_ERROR_STOP=1 \
+  -c 'SET ROLE acm_app' \
+  -c 'SELECT role,count(*) FROM member GROUP BY role' \
+  -c 'SELECT count(*) FROM result' \
+  -c 'SELECT purpose,count(*),max(revision) FROM report_snapshot GROUP BY purpose' \
+  -c 'SELECT count(*) FROM app_session'
+```
+
+[单事务还原](https://www.postgresql.org/docs/18/app-pgrestore.html)失败时不会留下部分还原的数据。将输出与备份时保存的基准核对，抽查一份具体报告和一条成绩，确认会话数为零。演练到此为止，原应用和现用库保持不变。
+
+需要实际回退时，先停止应用写入，保留升级后的数据库与审计记录。核对升级后是否新增成绩或发布报告，避免遗漏。将 `.env` 的 `ACM_IMAGE` 改为 `acm-manager:before-upgrade`，`ACM_DB_NAME` 改为已核实的恢复库名，使用兼容的旧版配置执行 `docker compose up -d --no-build --wait app`。确认登录、角色和报告正确后再恢复服务，补录维护窗口内缺失的已核实变更。不要在排障或回退时删除原数据卷。
