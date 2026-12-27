@@ -169,6 +169,7 @@ function save() {
           <span>初始密码</span><input v-model="password" required type="password" autocomplete="new-password" placeholder="10 至 72 字节">
         </label>
         <p class="hint">请安全转交初始密码。此账号下次登录后须先更改密码。</p>
+        <p v-if="mode === 'password' && person?.isLeader" class="notice warn">重置密码会撤销这名组长的采集授权。本人修改初始密码后，可重新授权。</p>
       </template>
       <template v-if="mode === 'leader'">
         <p v-if="person?.isLeader" class="notice warn">撤销后，这名队员的所有采集授权都会停用。再次担任组长时需重新授权，其他组长不受影响。</p>

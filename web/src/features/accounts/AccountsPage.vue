@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Activity, Link2, Plus, Search } from '@lucide/vue'
-import { get, isCoach, post, remove, user } from '../../api/client'
+import { Activity, Link2, Plus, Search, ShieldCheck } from '@lucide/vue'
+import { get, isCoach, isLeader, post, remove, user } from '../../api/client'
 import type { Account, Platform, Resource } from '../../api/types'
 import { notify, useAction, useResource } from '../../shared/state'
 import { activeMembers, memberList, memberName } from '../../shared/members'
@@ -81,6 +81,7 @@ function save() {
     <h1>平台账号</h1>
     <div class="row">
       <RouterLink v-if="isCoach" class="button" to="/operations"><Activity />采集状态</RouterLink>
+      <RouterLink v-if="isLeader" class="button" to="/collectors"><ShieldCheck />采集授权</RouterLink>
       <button v-if="options.length && people.length" class="button main" @click="open('bind')"><Plus />绑定账号</button>
     </div>
   </div>
@@ -158,7 +159,13 @@ function save() {
       <template v-else-if="selected">
         <p>{{ identity(selected.memberId) }} · {{ platformName(selected.platform) }}</p>
         <strong>{{ selected.externalKey }}</strong>
-        <p class="notice warn">{{ mode === 'verify' ? '请核实该账号确实由此队员使用，避免将成绩归属给其他人。' : '解绑后停止新的同步。已确认的历史记录将保留。' }}</p>
+        <p v-if="mode === 'verify'" class="notice warn">请核实该账号确实由此队员使用，避免将成绩归属给其他人。</p>
+        <p v-else class="notice warn">
+          解绑后停止新的同步。已确认的历史记录将保留。
+          <template v-if="platformInfo(selected.platform)?.collectorStandings && people.some(m => m.id === selected?.memberId && m.isLeader)">
+            此账号的采集授权也会失效，重新绑定后须由组长本人再次授权。
+          </template>
+        </p>
       </template>
       <div v-if="saveError" class="notice error" role="alert">{{ saveError }}</div>
       <div class="actions form-actions">

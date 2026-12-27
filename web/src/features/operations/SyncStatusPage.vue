@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Activity, AlertCircle, ArrowRight, CalendarDays, CheckCircle2, ListChecks, RefreshCw, Users } from '@lucide/vue'
+import { Activity, AlertCircle, ArrowRight, CalendarDays, CheckCircle2, ListChecks, RefreshCw, ShieldCheck, Users } from '@lucide/vue'
 import { get, isCoach } from '../../api/client'
 import { timestamp } from '../../shared/format'
 import { useResource } from '../../shared/state'
@@ -76,6 +76,7 @@ function actionHint(p: PlatformStatus) {
     <h1>采集状态</h1>
     <div class="row">
       <span class="hint" v-if="data">截至 {{ timestamp(data.asOf) }}</span>
+      <RouterLink class="button" to="/collectors"><ShieldCheck />采集授权</RouterLink>
       <button class="button" :disabled="loading" @click="reload()"><RefreshCw />{{ loading ? '刷新中' : '刷新状态' }}</button>
     </div>
   </div>
