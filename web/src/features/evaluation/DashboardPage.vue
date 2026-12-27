@@ -40,13 +40,14 @@ const canCompare = computed(() => {
   const complete = (s: Growth|Overview) => !s.meta?.sources.some(d => d.status !== 'complete')
   return complete(stats.value) && complete(old.value)
 })
-const observed = computed(() => !!stats.value && stats.value.firstSolves != null)
+const observed = computed(() => !!stats.value && stats.value.firstSolves != null &&
+  (!('memberCount' in stats.value) || stats.value.activeMembers > 0))
 const metrics = computed(() => {
   const s = stats.value
   if (!s) return []
   const team = 'memberCount' in s
   const last = old.value
-  const diff = (a?: number | null,b?: number | null) => canCompare.value && a != null && b != null ? a-b : undefined
+  const diff = (a?: number | null,b?: number | null) => canCompare.value && a != null && b != null && (a || b) ? a-b : undefined
   return [
     {
       title: team ? '全队首解人次' : '首解题数',
@@ -145,9 +146,16 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
 <template>
   <div class="page-head"><h1>{{ isCoach ? '队伍概览' : '训练概览' }}</h1><RangeControls v-model="period" /></div>
   <div class="stack">
-    <section v-if="noMembers" class="card pad row between">
-      <div><h2>建立校队名册</h2><p class="hint">先为队员创建登录账号，再安排训练赛和练习任务。</p></div>
-      <RouterLink to="/members" class="button main"><Plus />添加队员</RouterLink>
+    <section v-if="noMembers" class="card pad setup">
+      <div class="row between">
+        <div><h2>建立校队名册</h2><p class="hint">创建第一个队员账号后，即可安排训练赛和练习任务。</p></div>
+        <RouterLink to="/members" class="button main"><Plus />添加队员</RouterLink>
+      </div>
+      <div class="steps">
+        <div><strong>01　登记队员</strong><p class="hint">分配队内编号和初始密码。首次登录时请队员更改密码。</p></div>
+        <div><strong>02　核验平台账号</strong><p class="hint">按队内编号核对队员与平台身份，避免成绩错绑。</p></div>
+        <div><strong>03　创建首场训练赛</strong><p class="hint">锁定应到名单。赛后可按平台能力同步或导入核实的成绩。</p></div>
+      </div>
     </section>
     <Feedback v-if="current.loading.value || current.error.value" :loading="current.loading.value" :error="current.error.value" @retry="current.reload" />
     <section class="metrics card" v-else-if="stats">
@@ -221,6 +229,10 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
 .delta svg { width: 13px; height: 13px; stroke-width: 2.4 }
 .down { background: var(--peach); color: var(--orange) }
 .focus { display: grid; grid-template-columns: minmax(0,1.87fr) minmax(370px,1fr); gap: 20px }
+.setup { border-color: color-mix(in srgb, var(--green) 27%,var(--line)) }
+.steps { display:grid; gap: 16px 32px; grid-template-columns: repeat(3,minmax(0,1fr)); border-top:1px solid var(--faint); margin-top:17px; padding-top:18px }
+.steps strong { color: var(--green) }
+.steps .hint { margin-top: 4px }
 .focus.single { grid-template-columns: minmax(0,1fr) }
 .actions-card { display: flex; flex-direction: column; padding: 22px var(--gutter) 3px }
 .actions-card :deep(.feedback) { margin: auto }
@@ -242,6 +254,7 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
   .focus { grid-template-columns: minmax(0,1fr) minmax(340px,.82fr) }
 }
 @media(max-width:820px) {
+  .steps { grid-template-columns: minmax(0,1fr); gap:10px }
   .metrics { grid-template-columns: 1fr 1fr }
   .metric { padding: 15px 17px }
   .metric+.metric:before { top: 16px; bottom: 16px }

@@ -133,11 +133,18 @@ async function save() {
       </div>
       <p class="hint" v-if="c.platform === 'nowcoder' && c.kind !== 'virtual'">按赛时总榜计算，正式参赛和打星成绩均计入，不含赛后练习。</p>
       <p class="hint" v-else-if="c.platform === 'codeforces' && c.kind !== 'virtual'">按官方公开榜计算，不含赛后练习。</p>
-      <p v-if="sync.error.value" class="notice error" role="alert">{{ sync.error.value }}</p>
+      <p v-if="sync.error.value" class="notice error" role="alert">
+        {{ sync.error.value }}
+        <span v-if="importKinds.length" class="fallback">可使用当前比赛的 CSV 模板补录已核实的成绩。</span>
+      </p>
       <AppealButton v-if="appeals.length" :targets="appeals" />
       <p v-if="sync.paused.value" class="notice">{{ sync.message.value }}</p>
       <p v-if="editable && c.phase !== 'final'" class="notice">
-        {{ !ended ? '比赛结束后核对并发布终榜。' : !data.results.length ? '导入或同步成绩后，在比赛状态中确认终榜。' : '已有 ' + data.results.length + ' 条成绩。请核对后，在比赛状态中确认终榜。' }}
+        <template v-if="!ended">比赛结束后核对并发布终榜。</template>
+        <template v-else-if="data.results.length">已有 {{ data.results.length }} 条成绩。请核对后，在比赛状态中确认终榜。</template>
+        <template v-else-if="canSync">同步榜单或导入已核实的成绩后，在比赛状态中确认终榜。</template>
+        <template v-else-if="importKinds.length">本场没有可用的远程榜单。请通过「导入成绩」下载 CSV 模板，核对并补录赛果。</template>
+        <template v-else>本场暂未开放同步或成绩导入，请联系管理员检查平台配置。</template>
         队员仅可查看自己的已发布成绩。
       </p>
     </section>
@@ -212,6 +219,7 @@ async function save() {
 <style scoped>
 .title { flex-wrap: nowrap; min-width: 0 }
 .title h1 { font-size: 23px }
+.fallback { display: block; margin-top: 4px }
 .summary { display: flex; gap: 9px 22px; color: var(--secondary); font-size: 13px; overflow-wrap: anywhere }
 .summary .lucide { width: 16px }
 @media(max-width:560px) {

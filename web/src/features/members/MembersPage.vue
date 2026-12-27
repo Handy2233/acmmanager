@@ -131,7 +131,14 @@ function save() {
         <p class="hint">请安全转交初始密码。此账号下次登录后须先更改密码。</p>
       </template>
       <p v-if="mode === 'archive'" class="notice" :class="{ warn: !person?.archived }">
-        {{ person?.archived ? '恢复后，该账号可以重新登录。' : '停用后将注销当前会话，历史成绩和训练记录会保留。' }}
+        <template v-if="person?.archived">
+          恢复后可重新登录，历史数据会保留。
+          <template v-if="person.role === 'member'">原有平台绑定不会自动恢复，需要重新绑定并核验。</template>
+        </template>
+        <template v-else>
+          停用后该账号的所有登录会话将立即失效，历史数据会保留。
+          <template v-if="person?.role === 'member'">所有平台绑定将停用，恢复账号后需要重新绑定并核验。</template>
+        </template>
       </p>
       <div v-if="saveError" role="alert" class="notice error">{{ saveError }}</div>
       <div class="actions form-actions">

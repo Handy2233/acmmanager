@@ -62,7 +62,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
   if (current !== session.value) throw new Error('登录状态已更改，请重新操作。')
   if (!response.ok) {
     const problem = (payload ?? {}) as { code?: string; message?: string; requestId?: string }
-    if (current && response.status === 401 && path !== '/password') session.value = null
+    if (current && response.status === 401) session.value = null
     if (current && problem.code === 'PASSWORD_CHANGE_REQUIRED') {
       session.value = { ...current, user: { ...current.user, mustChangePassword: true } }
     }
