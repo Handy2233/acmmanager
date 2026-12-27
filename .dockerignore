@@ -13,6 +13,9 @@
 !web/vite.config.ts
 !web/index.html
 !web/public/mark.svg
+!web/src/assets/platforms/luogu.ico
+!web/src/assets/platforms/nowcoder.ico
+!web/src/assets/platforms/codeforces.png
 !web/src/**/*.ts
 !web/src/**/*.vue
 !web/src/**/*.css
