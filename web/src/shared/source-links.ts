@@ -1,5 +1,5 @@
-// These are navigation links only. Never use raw URLs or concatenate an
-// unvalidated key: the platform and key can come from user-authored data.
+// Keep external links out of API payloads. Both navigation and pasted
+// contest links use the same canonical platform paths.
 interface Source {
   platform: string
   externalKey: string
@@ -18,6 +18,16 @@ export function contestUrl({platform,externalKey:key}: Source): string | undefin
     case 'codeforces': return `https://codeforces.com/contest/${key}`
     case 'vjudge': return `https://vjudge.net/contest/${key}`
   }
+}
+
+// Accept local event IDs as before. For a pasted link, discard the query and
+// fragment, then check the full origin and path against the selected platform.
+export function contestKey(platform: string, input: string): string | undefined {
+  const value = input.trim()
+  if (!value.includes('://') && !/^(?:\/\/|[a-z][a-z\d+.\-]*:)/i.test(value)) return value
+  const path = value.split(/[?#]/, 1)[0].replace(/\/$/, '')
+  const key = path.slice(path.lastIndexOf('/') + 1)
+  return contestUrl({ platform, externalKey: key }) === path ? key : undefined
 }
 
 export function problemUrl({platform,externalKey:key}: Source): string | undefined {

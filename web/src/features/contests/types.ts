@@ -1,6 +1,6 @@
 import type { Id } from '../../api/types'
 
-export const kinds = { training: '校内训练', official: '正式参赛', virtual: '虚拟参赛' }
+export const kinds = { training: '校内训练', official: '平台赛事', virtual: '虚拟参赛' }
 export const rulesets = { icpc: 'ICPC', cf: 'Codeforces', oi: 'OI', ioi: 'IOI', other: '其他' }
 export const phases = { scheduled: '已排期', provisional: '待定榜', final: '已定榜', cancelled: '已取消' }
 export const statuses = { unknown: '待核', present: '出席', absent: '缺席', excused: '请假' }

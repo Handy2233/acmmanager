@@ -4,6 +4,7 @@ import { CloudDownload, Plus, Trash2 } from '@lucide/vue'
 import { get, post } from '../../api/client'
 import type { Member, Platform, Resource } from '../../api/types'
 import { asTimestamp, shanghaiInput, splitTags } from '../../shared/format'
+import { contestKey } from '../../shared/source-links'
 import { notify, useAction } from '../../shared/state'
 import Dialog from '../../components/Dialog.vue'
 import MemberPicker from '../../components/MemberPicker.vue'
@@ -16,6 +17,7 @@ const { busy: reading, error: readError, run: read } = useAction()
 const title = ref('')
 const platform = ref(props.platforms.find(p => p.code === 'nowcoder')?.code ?? props.platforms[0]?.code ?? '')
 const externalKey = ref('')
+const key = computed(() => contestKey(platform.value, externalKey.value))
 const start = ref(shanghaiInput())
 const end = ref(shanghaiInput(Date.now() + 3 * 3600_000))
 const kind = ref<keyof typeof kinds>('training')
@@ -28,12 +30,17 @@ const remote = ref<ContestInfo>()
 const replacePrompt = ref(false)
 const count = ref(1)
 const remoteReady = computed(() => selected.value?.syncStandings && !!externalKey.value)
-watch([platform,externalKey], () => { remote.value = undefined; readError.value = ''; replacePrompt.value = false })
+watch([platform,key], () => { remote.value = undefined; readError.value = ''; replacePrompt.value = false })
+
+function normalizeLink() {
+  if (key.value !== undefined) externalKey.value = key.value
+}
 
 function fetchInfo() {
   if (!remoteReady.value) return
-  if (!/^\d+$/.test(externalKey.value)) {
-    readError.value = '请输入平台的数字比赛编号。'
+  normalizeLink()
+  if (!/^[1-9]\d{0,11}$/.test(externalKey.value)) {
+    readError.value = '请填写数字比赛编号，或粘贴所选平台的比赛主页链接。'
     return
   }
   if (!replacePrompt.value && (title.value || problems.value.length)) {
@@ -68,13 +75,15 @@ function addProblems() {
 
 function submit() {
   void run(async () => {
+    if (key.value === undefined) throw new Error('比赛链接与所选平台不符，请核对平台和比赛主页地址。')
+    if (key.value.length > 100) throw new Error('平台比赛编号不能超过 100 个字符。')
     if (!title.value) throw new Error('请填写比赛名称。')
     if (end.value <= start.value) throw new Error('结束时间应晚于开始时间。')
     if (!people.value.length) throw new Error('请至少选择一名队员。')
     const items = problems.value.map(p => ({ ...p, label: p.label.toUpperCase(), topics: splitTags(p.topics) }))
     if (new Set(items.map(p => p.label)).size !== items.length) throw new Error('请检查重复的场内题号。')
     const created = await post<Resource>('/contests', {
-      title: title.value, platform: platform.value, externalKey: externalKey.value,
+      title: title.value, platform: platform.value, externalKey: key.value,
       startsAt: asTimestamp(start.value), endsAt: asTimestamp(end.value),
       kind: kind.value, ruleset: ruleset.value, problems: items, memberIds: people.value,
     })
@@ -95,9 +104,9 @@ function submit() {
           </select>
         </label>
         <div class="field">
-          <span>平台比赛编号</span>
+          <span>平台比赛编号{{ selected?.syncStandings ? '或链接' : '' }}</span>
           <div class="lookup">
-            <input v-model.trim="externalKey" :disabled="pending" maxlength="100" aria-label="平台比赛编号" :placeholder="selected?.syncStandings ? '远程同步需填写编号' : '选填'">
+            <input v-model.trim="externalKey" @change="normalizeLink" :disabled="pending" maxlength="2048" aria-label="平台比赛编号或链接" :placeholder="selected?.syncStandings ? '编号或比赛主页链接' : '选填'">
             <button v-if="selected?.syncStandings" type="button" :disabled="pending || !remoteReady" class="button" @click="fetchInfo">
               <CloudDownload />{{ reading ? '正在读取' : '读取比赛信息' }}
             </button>
@@ -125,7 +134,7 @@ function submit() {
       </label>
       <div class="field-row">
         <label class="field">
-          <span>参赛类型</span>
+          <span>比赛类型</span>
           <select v-model="kind" :disabled="pending"><option v-for="(v,k) in kinds" :key="k" :value="k">{{ v }}</option></select>
         </label>
         <label class="field">
