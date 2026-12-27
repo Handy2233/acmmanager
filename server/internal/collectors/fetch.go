@@ -141,20 +141,26 @@ const parallelSources = 4
 // Fetch all enabled identities for one contest, sharing the same rate-limited
 // adapter. Do not duplicate anonymous requests for a public-only platform.
 func (s *Service) Fetch(ctx context.Context, code, key string) (Round, error) {
-	direct := func() (Round, error) {
-		started := time.Now().UTC()
+	direct := func(started time.Time) (Round, error) {
 		b, err := s.registry.Standings(ctx, code, key)
 		return Round{Board: b, started: started, code: code, key: key}, err
 	}
-	if !s.supports(code) || !collectorfile.Configured(s.dir) {
-		return direct()
+	if !s.supports(code) {
+		return direct(time.Time{})
+	}
+	if !collectorfile.Configured(s.dir) {
+		var started time.Time
+		if err := s.db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&started); err != nil {
+			return Round{}, err
+		}
+		return direct(started)
 	}
 	r, err := s.snapshot(ctx, code, key)
 	if err != nil {
 		return Round{}, err
 	}
 	if len(r.samples) == 0 {
-		return direct()
+		return direct(r.started)
 	}
 	// A newly registered grant is not usable until its file is provisioned.
 	// An expired/mismatched file is never substituted with another identity.
@@ -166,7 +172,7 @@ func (s *Service) Fetch(ctx context.Context, code, key string) (Round, error) {
 		}
 	}
 	if !anyFile {
-		return direct()
+		return direct(r.started)
 	}
 	// Let healthy sources complete even if one client stalls until its
 	// deadline. The parent remains authoritative for real cancellation.

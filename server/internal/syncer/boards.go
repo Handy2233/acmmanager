@@ -44,8 +44,15 @@ func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, err
                   AND ((j.status='queued' AND j.run_after<=now()) OR
                        (j.status='running' AND j.lease_until>now()))
               )
-              AND (a.fetched_at IS NULL OR a.fetched_at<u.latest
-                   OR (a.limited AND a.fetched_at<now()-interval '1 day'))
+              AND (a.fetched_at IS NULL OR a.fetched_at<u.latest OR a.last_error<>''
+                   OR (a.limited AND a.fetched_at<now()-interval '1 day')
+                   OR ($3::boolean AND a.fetched_at<now()-CASE WHEN c.ends_at>now()-interval '2 days'
+                         THEN interval '1 hour' ELSE interval '1 day' END))
+              AND NOT EXISTS (
+                   SELECT FROM collector_run r WHERE r.contest_id=c.id AND r.status='stale'
+                     AND r.started_at>=u.latest AND r.observed_at>now()-interval '15 minutes'
+                     AND (a.fetched_at IS NULL OR r.observed_at>a.fetched_at)
+              )
               AND (a.attempted_at IS NULL OR a.attempted_at<=a.fetched_at OR
                    (a.attempted_at<u.latest AND a.last_error<>'') OR
                    a.attempted_at <= now() - CASE
@@ -53,7 +60,7 @@ func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, err
                      WHEN c.ends_at>now()-interval '2 days' THEN interval '1 hour'
                      ELSE interval '1 day' END)
             ORDER BY c.ends_at DESC,c.id DESC
-            LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, code, updated).Scan(&item.id, &item.key, &previous, &item.hadCache)
+            LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, code, updated, !updated.IsZero()).Scan(&item.id, &item.key, &previous, &item.hadCache)
 		if err != nil {
 			return err
 		}

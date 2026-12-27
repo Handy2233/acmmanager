@@ -129,7 +129,7 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 	if decision.Rejected != nil && !decision.Rejected.Stale {
 		// A conflict or total failure must not leave an older preview usable.
 		// Manual files, published scores and coach decisions are untouched.
-		if _, err = tx.Exec(ctx, `UPDATE contest_automation SET last_error=$2 WHERE contest_id=$1`, contestID, decision.Rejected.Message); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE contest_automation SET last_error=$2,attempted_at=clock_timestamp() WHERE contest_id=$1`, contestID, decision.Rejected.Message); err != nil {
 			return Decision{}, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE source_batch SET phase='rejected',staged=NULL,
@@ -172,7 +172,7 @@ func mergeOwners(groups map[int64][]platform.Standings, latest time.Time) (conse
 	}
 	result, err := consensus.Merge(unique)
 	result.Duplicates += duplicates
-	if err == nil && len(unique) == 1 && skipped > 0 {
+	if err == nil && skipped > 0 && (result.Method == "single" || result.Method == "unanimous") {
 		result.Method = "latest"
 	}
 	return result, err
@@ -191,6 +191,14 @@ func (s *Service) revalidate(ctx context.Context, tx pgx.Tx, r Round, info *rece
 	if err != nil {
 		return nil, false, err
 	}
+	// A newly added or reassigned identity needs a fresh remote read. A
+	// withdrawal alone can be handled locally without losing other sources.
+	for uid, id := range current {
+		if r.roster[uid] != id {
+			return nil, false, errRosterChange
+		}
+	}
+	removed := len(current) != len(r.roster)
 	live := make(map[int64]grant, len(grants))
 	for _, g := range grants {
 		live[g.id] = g
@@ -222,10 +230,10 @@ func (s *Service) revalidate(ctx context.Context, tx pgx.Tx, r Round, info *rece
 			retry = retry || src.retry
 			continue
 		}
-		// Never transfer a result to a replacement binding. A new roster
-		// should be sampled again before it can affect any of the team.
-		if !maps.Equal(current, r.roster) {
-			return nil, false, errRosterChange
+		if removed {
+			src.board.Entries = slices.DeleteFunc(slices.Clone(src.board.Entries), func(e platform.Entry) bool { return current[e.Key] == 0 })
+			src.board.Limited = true
+			src.board.RankCount = nil
 		}
 		groups[g.owner] = append(groups[g.owner], src.board)
 		info.success++
