@@ -1,0 +1,147 @@
+# ACM Manager 1.0 安装与维护
+
+Linux 原生发行包内含 Go 可执行文件、Vue 工作台、PostgreSQL 迁移、部署模板和 HTTP 接口说明。它不含数据库、队员、密码、采集会话或演示数据。部署机需要 PostgreSQL 18、有效的系统 CA 证书，以及可提供 HTTPS 的反向代理。应用与数据库可在同一主机运行。以下命令采用 Bash、systemd 和本机 Unix 套接字。
+
+## 1. 核对并解包
+
+AMD64 主机使用下列文件名。ARM64 主机请使用对应架构的文件。校验文件用于检测传输错误，请从可信发布渠道取得发行包与校验值。
+
+```bash
+set -euo pipefail
+release=acm-manager-1.0.0-linux-amd64
+sha256sum -c "$release.tar.gz.sha256"
+sudo install -d -m 0755 /opt/acm-manager
+sudo test ! -e "/opt/acm-manager/$release"
+sudo tar --no-same-owner -C /opt/acm-manager -xzf "$release.tar.gz"
+sudo ln -sT "$release" /opt/acm-manager/current
+/opt/acm-manager/current/bin/acm version
+```
+
+首次安装使用新的空目录。若已有 `current` 链接或同名目录，请先阅读升级步骤。
+
+## 2. 首次建立数据库与服务账号
+
+以下以默认的本机 PostgreSQL 套接字目录 `/var/run/postgresql` 为例。数据库管理员创建独立的应用角色和业务库。角色不需要超级用户权限。使用新的数据库名称，避免误接测试库。已配置服务账号和业务库的部署跳过创建步骤。
+
+```bash
+sudo useradd --system --user-group --home-dir /var/lib/acm-manager --shell /usr/sbin/nologin acm-manager
+sudo -u postgres createuser --no-superuser --no-createdb --no-createrole acm-manager
+sudo -u postgres createdb --owner=acm-manager acm_manager
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON DATABASE acm_manager FROM PUBLIC'
+sudo install -d -o root -g acm-manager -m 0750 /etc/acm-manager
+sudo install -o root -g acm-manager -m 0640 /opt/acm-manager/current/deploy/acm-manager.env.example /etc/acm-manager/app.env
+```
+
+使用 `sudoedit /etc/acm-manager/app.env` 设置公开校队名称 `ACM_TEAM_NAME`。模板默认使用同名操作系统账号连接本机数据库，需允许本机 peer 认证。其他环境按实际情况调整 `DATABASE_URL`。同一主机多实例使用不同的 `ACM_COOKIE_NAME`、数据库和监听端口。仅在单机回环地址 HTTP 验证时才可设置 `ACM_SECURE_COOKIE=false`。
+
+配置文件仅由部署管理员编辑。以下示例按可信 Bash 环境文件读取，请使用普通的 `变量名=值` 或双引号包住简单文本，避免 shell 表达式。不要把初始登录密码写入常驻配置。
+
+## 3. 初始化、首登与检查
+
+从部署管理员终端进入应用账号的 Bash。密码从终端隐藏输入，每个账号使用独立的 10 至 72 字节口令。`-require-change` 要求接收者在首次登录后设置新密码，再重新登录。
+
+```bash
+sudo -u acm-manager /bin/bash
+```
+
+在新打开的 Bash 中运行以下命令。
+
+```bash
+set -euo pipefail
+cd /opt/acm-manager/current
+set -a
+. /etc/acm-manager/app.env
+set +a
+./bin/acm migrate
+create_team_user() (
+  read -r -s -p "请输入 $1 的初始密码 " ACM_INITIAL_PASSWORD
+  printf '\n'
+  export ACM_INITIAL_PASSWORD
+  ./bin/acm create-user -code "$1" -name "$2" -role "$3" -require-change
+)
+create_team_user ADMIN01 系统管理员 admin
+create_team_user COACH01 校队教练 coach
+./bin/acm check
+exit
+```
+
+`check` 核对数据库版本、最少一名可用教练、运行配置和前端入口，无需启用外站同步。它不会启动服务器、写入业务数据或检查远端账号登录状态。已有用户不要再创建。需要无终端初始化时，指定服务账号可读的短期 `ACM_INITIAL_PASSWORD_FILE` 文件，用完后从运行环境中移除并妥善销毁。
+
+## 4. 启动与访问
+
+回到部署管理员终端后运行如下命令。
+
+```bash
+sudo install -m 0644 /opt/acm-manager/current/deploy/acm-manager.service /etc/systemd/system/acm-manager.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now acm-manager.service
+sudo systemctl status --no-pager acm-manager.service
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+默认仅监听 127.0.0.1。已有证书的同机 Nginx 站点可使用以下片段，工作台和 API 应位于同一 HTTPS 域名的根目录。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 6m;
+    proxy_read_timeout 65s;
+}
+```
+
+通过校队 HTTPS 域名打开首页，分别验证管理员和教练首次改密、重新登录与退出。管理员进入「采集状态」，教练也可从「平台账号」查看各平台最近成功时间与失败统计。使用 `journalctl -u acm-manager.service -n 80` 排查启动问题。
+
+## 5. 投入使用
+
+1. 教练在「成员管理」下载批量入队 CSV 模板，填写队内编号、姓名及可选的平台标识。每批至多 100 人。预览无冲突后确认。每人初始密码只返回一次，应分开交付，勿把整份文件发到群里。关闭后若遗失，请单独重置。
+2. 核验账号归属。默认启用牛客系列与 Codeforces Div 赛历，公开日程无需队员绑定。自动收录不生成考勤。赛果按核验账号匹配，需教练预览、确认和定榜。VJudge 自办赛与洛谷使用相应的文件补录和题单流程。
+3. 在「训练评估 → 竞赛表现」核对牛客与 Codeforces 的累计积分和加权均分。单场权重为 1.0、1.5、2.0 或 2.5。计分赛优先按可信满分计算，否则使用已核验题单的赛内通过率。考勤、任务与同场选拔独立复核。
+4. 教练在「训练档案 → 团队周报」选择上周、队员与报告种类。确认后仅发布可发布的记录，保留旧版本。处理暂缓项后可再次预览。不要用未核实的资料进行正式考核。
+
+`ACM_CONTEST_INTERVAL` 与 `ACM_SYNC_INTERVAL` 分别控制自动赛程、个人提交，默认均为 `30m`，设为 `0s` 则只保留手动操作。可选的 `ACM_NOWCODER_SCHOOL` 使用完整校名。匿名榜单可能被截断，缺席不能据此推断。若有授权专用账号，在管理员管理的只读文件中保存单行会话，由 `ACM_NOWCODER_SESSION_FILE` 指向其绝对路径。不要写入仓库、日志或发行包。
+
+## 6. 恢复访问
+
+常规密码重置使用管理员或教练页面。若管理员无法登录，由有权访问业务库的主机管理员按第 3 节进入应用账号，载入同一配置后运行下列命令。请确保队内编号准确。操作会撤销该账号全部会话并要求首次改密，不恢复被归档的账号。
+
+```bash
+(
+  read -r -s -p '新的临时密码 ' ACM_INITIAL_PASSWORD
+  printf '\n'
+  export ACM_INITIAL_PASSWORD
+  ./bin/acm reset-password -code ADMIN01
+)
+```
+
+## 7. 备份、升级和回退
+
+部署前保留当前版本目录、配置与数据。以下示例使用本机默认库。若已切换数据库，先将 `live_db` 改为应用实际使用的库名。备份含训练记录和口令摘要，请加密后另存到受控位置。
+
+```bash
+set -euo pipefail
+umask 077
+live_db=acm_manager
+archive="$PWD/acm-$(date -u +%Y%m%dT%H%M%SZ).dump"
+sudo systemctl stop acm-manager
+sudo -u postgres pg_dump -Fc --no-owner --no-privileges --exclude-table-data=public.app_session "$live_db" > "$archive.part"
+pg_restore --list "$archive.part" >/dev/null
+mv "$archive.part" "$archive"
+```
+
+升级时先解包新版本到独立目录，停止写入并完成备份，再切换 `current` 链接。使用第 3 节的应用账号和配置只运行 `migrate`、`check`。如果系统服务模板有变更，请比较更新后重新加载 systemd。最后运行 `sudo systemctl start acm-manager`，核对健康、登录和代表性报告。迁移 006 会扫描历史任务建立索引，大库应预留维护窗口。若首次安装发生在迁移管理引入之前，仅在核实已完整执行原始基线后使用 `migrate -adopt-baseline`。
+
+还原演练请使用独立空库，保留原库。下例沿用上面的备份路径。
+
+```bash
+restore_db="acm_restore_$(date -u +%Y%m%d%H%M%S)"
+sudo -u postgres createdb --owner=acm-manager "$restore_db"
+sudo -u postgres pg_restore --role=acm-manager --single-transaction --no-owner --no-privileges -d "$restore_db" < "$archive"
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d "$restore_db" \
+  -c 'SELECT count(*) FROM member' -c 'SELECT count(*) FROM result' \
+  -c 'SELECT purpose,count(*),max(revision) FROM report_snapshot GROUP BY purpose' \
+  -c 'SELECT count(*) FROM app_session'
+```
+
+核对成员数、成绩数、快照版本及会话数为 0。实际回退时，在保留升级后数据库的前提下，将 `current` 与 `DATABASE_URL` 一起指向匹配的旧版与恢复库，运行 `check` 并验证登录后再恢复服务。请核对备份时间点之后的新增操作，防止遗失数据。
