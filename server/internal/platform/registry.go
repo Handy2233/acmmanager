@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 )
 
 var (
@@ -20,12 +21,13 @@ var (
 
 // Info is the public contract of GET /api/v1/platforms.
 type Info struct {
-	Code            string       `json:"code"`
-	Name            string       `json:"name"`
-	BindAccount     bool         `json:"bindAccount"`
-	SyncSubmissions bool         `json:"syncSubmissions"`
-	SyncStandings   bool         `json:"syncStandings"`
-	ImportKinds     []ImportKind `json:"importKinds"`
+	Code             string       `json:"code"`
+	Name             string       `json:"name"`
+	BindAccount      bool         `json:"bindAccount"`
+	SyncSubmissions  bool         `json:"syncSubmissions"`
+	DiscoverContests bool         `json:"discoverContests"`
+	SyncStandings    bool         `json:"syncStandings"`
+	ImportKinds      []ImportKind `json:"importKinds"`
 }
 
 // Registry is built once from enabled adapters, then shared by HTTP and workers.
@@ -46,7 +48,7 @@ func New(enabled ...Adapter) (*Registry, error) {
 		if a.FetchSubmissions != nil && a.NormalizeAccount == nil {
 			return nil, fmt.Errorf("%s needs account binding to sync submissions", a.Code)
 		}
-		if a.NormalizeAccount == nil && a.FetchStandings == nil && len(a.ImportKinds) == 0 {
+		if a.NormalizeAccount == nil && a.FetchStandings == nil && a.DiscoverContests == nil && len(a.ImportKinds) == 0 {
 			return nil, fmt.Errorf("%s has no capabilities", a.Code)
 		}
 		for i, k := range a.ImportKinds {
@@ -68,10 +70,11 @@ func (r *Registry) List() []Info {
 		a := r.modules[code]
 		out = append(out, Info{
 			Code: code, Name: a.Name,
-			BindAccount:     a.NormalizeAccount != nil,
-			SyncSubmissions: a.FetchSubmissions != nil,
-			SyncStandings:   a.FetchStandings != nil,
-			ImportKinds:     append([]ImportKind{}, a.ImportKinds...),
+			BindAccount:      a.NormalizeAccount != nil,
+			SyncSubmissions:  a.FetchSubmissions != nil,
+			DiscoverContests: a.DiscoverContests != nil,
+			SyncStandings:    a.FetchStandings != nil,
+			ImportKinds:      append([]ImportKind{}, a.ImportKinds...),
 		})
 	}
 	return out
@@ -119,6 +122,22 @@ func (r *Registry) Submissions(ctx context.Context, code, account, cursor string
 	}
 	return fetch(ctx, code, "submissions", func() (SubmissionPage, error) {
 		return a.FetchSubmissions(ctx, account, cursor)
+	})
+}
+
+func (r *Registry) DiscoverContests(ctx context.Context, code string, from, until time.Time) ([]ScheduledContest, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return nil, err
+	}
+	if a.DiscoverContests == nil {
+		return nil, ErrUnsupported
+	}
+	if from.IsZero() || !from.Before(until) {
+		return nil, errors.New("invalid contest discovery window")
+	}
+	return fetch(ctx, code, "contest_discovery", func() ([]ScheduledContest, error) {
+		return a.DiscoverContests(ctx, from, until)
 	})
 }
 

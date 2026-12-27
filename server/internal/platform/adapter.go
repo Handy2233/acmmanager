@@ -20,6 +20,9 @@ type Adapter struct {
 	Code, Name       string
 	NormalizeAccount func(string) (string, error)
 	FetchSubmissions func(ctx context.Context, account, cursor string) (SubmissionPage, error)
+	// The schedule covers contests starting in [from, until). It contains
+	// only public event metadata, never standings or account information.
+	DiscoverContests func(ctx context.Context, from, until time.Time) ([]ScheduledContest, error)
 	FetchStandings   func(ctx context.Context, contest string) (Standings, error)
 	// Optional cheaper metadata query. No contestant data is sent to the UI.
 	DescribeContest func(ctx context.Context, contest string) (Standings, error)
@@ -44,6 +47,11 @@ type Submission struct {
 	SubmittedAt            time.Time
 	Mode, Verdict          string
 	Final                  bool
+}
+
+type ScheduledContest struct {
+	ExternalKey, Title, Ruleset, Series string
+	StartsAt, EndsAt                    time.Time
 }
 
 type Standings struct {
