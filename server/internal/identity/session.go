@@ -55,6 +55,7 @@ func Routes(pool *pgxpool.Pool, registry *platform.Registry, secure bool, cookie
 	api.HandleFunc("POST /api/v1/password", s.password)
 	api.HandleFunc("GET /api/v1/members", s.members)
 	api.HandleFunc("POST /api/v1/members", s.create)
+	api.HandleFunc("PUT /api/v1/members/{id}/leader", s.leader)
 	api.HandleFunc("POST /api/v1/members/batch/preview", s.batchMembers(false))
 	api.HandleFunc("POST /api/v1/members/batch/confirm", s.batchMembers(true))
 	api.HandleFunc("PATCH /api/v1/members/{id}", s.update)
@@ -102,10 +103,10 @@ func (s *service) authenticated(next http.Handler) http.Handler {
 		}
 		var v session
 		u := &v.User
-		err = s.pool.QueryRow(r.Context(), `SELECT m.id,m.code,m.display_name,m.role,m.must_change_password,s.csrf_token
+		err = s.pool.QueryRow(r.Context(), `SELECT m.id,m.code,m.display_name,m.role,m.must_change_password,m.is_leader,s.csrf_token
            FROM app_session s JOIN member m ON m.id=s.member_id
            WHERE s.token_hash=$1 AND s.expires_at>now() AND m.archived_at IS NULL`, tokenHash(cookie.Value)).
-			Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.MustChangePassword, &v.CSRF)
+			Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader, &v.CSRF)
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.cookie(w, "")
 			httpx.Error(w, r, 401, "SESSION_EXPIRED", "登录已过期，请重新登录")
@@ -213,8 +214,8 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var u httpx.User
 	var hash string
-	err := s.pool.QueryRow(ctx, `SELECT id, code, display_name,role,must_change_password,COALESCE(password_hash,'')
-       FROM member WHERE code=$1 AND archived_at IS NULL`, in.Code).Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.MustChangePassword, &hash)
+	err := s.pool.QueryRow(ctx, `SELECT id, code, display_name,role,must_change_password,is_leader,COALESCE(password_hash,'')
+       FROM member WHERE code=$1 AND archived_at IS NULL`, in.Code).Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader, &hash)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		httpx.Internal(w, r, err)
 		return
@@ -228,9 +229,9 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// Serialize login with password reset/archive so an old password
 		// cannot mint a new session after revocation.
-		if err := tx.QueryRow(ctx, `SELECT display_name,role,must_change_password FROM member
+		if err := tx.QueryRow(ctx, `SELECT display_name,role,must_change_password,is_leader FROM member
             WHERE id=$1 AND password_hash=$2 AND archived_at IS NULL FOR UPDATE`, u.ID, hash).
-			Scan(&u.DisplayName, &u.Role, &u.MustChangePassword); err != nil {
+			Scan(&u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE expires_at<=now()"); err != nil {

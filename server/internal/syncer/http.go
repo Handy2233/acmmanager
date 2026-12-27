@@ -46,8 +46,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/contests/{id}/sync", httpx.RequireCoach(s.create(contestJob, "id")))
 	mux.HandleFunc("GET /api/v1/jobs/{jobId}", s.get)
 	mux.HandleFunc("GET /api/v1/operations/sync", s.operations)
-	mux.HandleFunc("GET /api/v1/contest-feeds", httpx.RequireCoach(s.feeds))
-	mux.HandleFunc("POST /api/v1/contest-feeds/{platform}/refresh", httpx.RequireCoach(s.refresh))
+	mux.HandleFunc("GET /api/v1/contest-feeds", httpx.RequireCalendarManager(s.feeds))
+	mux.HandleFunc("POST /api/v1/contest-feeds/{platform}/refresh", httpx.RequireCalendarManager(s.refresh))
 }
 
 type inputError struct {

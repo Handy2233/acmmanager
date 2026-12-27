@@ -50,6 +50,9 @@ func (s *Service) feeds(w http.ResponseWriter, r *http.Request) {
 			httpx.Internal(w, r, err)
 			return
 		}
+		if httpx.Actor(r).Role != "coach" && item.Error != "" {
+			item.Error = "最近一次赛历刷新失败，请联系教练核对"
+		}
 		entries = append(entries, item)
 	}
 	httpx.JSON(w, http.StatusOK, entries)

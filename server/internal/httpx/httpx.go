@@ -25,6 +25,7 @@ type User struct {
 	Role               string `json:"role"`
 	Archived           bool   `json:"archived"`
 	MustChangePassword bool   `json:"mustChangePassword"`
+	IsLeader           bool   `json:"isLeader"`
 }
 
 type actorKey struct{}
@@ -42,6 +43,19 @@ func RequireCoach(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if Actor(r).Role != "coach" {
 			Error(w, r, 403, "FORBIDDEN", "仅教练可执行此操作")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// Only the public calendar operations are shared with student leaders.
+// Result approval, attendance and reporting still require a coach.
+func RequireCalendarManager(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := Actor(r)
+		if u.Role != "coach" && !(u.Role == "member" && u.IsLeader && !u.Archived) {
+			Error(w, r, 403, "FORBIDDEN", "仅教练或在队组长可刷新赛程")
 			return
 		}
 		next(w, r)
