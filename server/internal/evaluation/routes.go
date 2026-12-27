@@ -46,6 +46,20 @@ func Register(mux *http.ServeMux, db *pgxpool.Pool) {
 	mux.HandleFunc("GET /api/v1/overview", httpx.RequireCoach(reportHandler(db, false, overview)))
 }
 
+// Period is shared by live and published reports. Today can be included,
+// but an unobserved future day must not appear as a day of zero training.
+func Period(start, end string, asOf time.Time) (time.Time, time.Time, error) {
+	from, e1 := time.ParseInLocation(time.DateOnly, start, shanghai)
+	until, e2 := time.ParseInLocation(time.DateOnly, end, shanghai)
+	if e1 != nil || e2 != nil || from.Year() < 1 || !from.Before(until) || until.After(from.AddDate(0, 0, 366)) {
+		return from, until, errors.New("请用 YYYY-MM-DD 指定起止日期，结束日不计入，跨度为 1 至 366 天")
+	}
+	if until.AddDate(0, 0, -1).After(asOf) {
+		return from, until, errors.New("统计范围不能包含未来日期")
+	}
+	return from, until, nil
+}
+
 // Report windows are calendar days in Shanghai, start inclusive and end
 // exclusive. asOf gates ended contests and matured tasks within that window.
 func reportHandler[T any](db *pgxpool.Pool, personal bool, read func(context.Context, pgx.Tx, int64, time.Time, time.Time, time.Time) (T, error)) http.HandlerFunc {
@@ -64,17 +78,17 @@ func reportHandler[T any](db *pgxpool.Pool, personal bool, read func(context.Con
 			memberID = id
 		}
 		q := r.URL.Query()
-		from, err1 := time.ParseInLocation(time.DateOnly, q.Get("from"), shanghai)
-		until, err2 := time.ParseInLocation(time.DateOnly, q.Get("until"), shanghai)
-		if err1 != nil || err2 != nil || from.Year() < 1 || !from.Before(until) || until.After(from.AddDate(0, 0, 366)) {
-			httpx.Error(w, r, 400, "INVALID_PERIOD", "请用 YYYY-MM-DD 指定起止日期，结束日不计入，跨度为 1 至 366 天")
+		asOf := time.Now().UTC()
+		from, until, err := Period(q.Get("from"), q.Get("until"), asOf)
+		if err != nil {
+			httpx.Error(w, r, 400, "INVALID_PERIOD", err.Error())
 			return
 		}
 		ctx := r.Context()
 		var out T
-		err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		err = pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			var err error
-			out, err = read(ctx, tx, memberID, from, until, time.Now().UTC())
+			out, err = read(ctx, tx, memberID, from, until, asOf)
 			return err
 		})
 		if errors.Is(err, pgx.ErrNoRows) {

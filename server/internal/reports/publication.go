@@ -93,14 +93,9 @@ func (in request) parse() (scope, error) {
 	if err != nil {
 		return p, invalid("请指定队员")
 	}
-	tz := time.FixedZone("Asia/Shanghai", 8*3600)
-	p.from, err = time.ParseInLocation(time.DateOnly, in.From, tz)
-	if err != nil || p.from.Year() < 1 {
-		return p, invalid("请选择有效的起始日期")
-	}
-	p.until, err = time.ParseInLocation(time.DateOnly, in.Until, tz)
-	if err != nil || !p.from.Before(p.until) || p.until.After(p.from.AddDate(0, 0, 366)) {
-		return p, invalid("报告须覆盖 1 至 366 天，结束日期不计入")
+	p.from, p.until, err = evaluation.Period(in.From, in.Until, time.Now())
+	if err != nil {
+		return p, invalid(err.Error())
 	}
 	p.key = fmt.Sprintf("member:%d:%s:%s", p.memberID, in.From, in.Until)
 	return p, nil
@@ -239,6 +234,20 @@ const assessmentEvidence = `SELECT jsonb_build_object(
     AND t.due_at >= $2 AND t.due_at < $3 AND t.due_at <= $4 AND (c.id IS NULL OR c.phase<>'cancelled')))`
 
 const growthEvidence = `SELECT jsonb_build_object(
+ 'submissions',(SELECT jsonb_agg(jsonb_build_object('platform',s.platform,'externalId',s.external_id,
+           'problemKey',s.problem_key,'submittedAt',s.submitted_at,'batchId',s.batch_id::text,'verdict',s.verdict)
+           ORDER BY s.submitted_at,s.external_id)
+    FROM submission s JOIN oj_account a ON a.id=s.account_id
+    JOIN source_batch b ON b.id=s.batch_id AND b.phase='committed'
+    WHERE a.member_id=$1 AND a.verified_at IS NOT NULL AND s.is_final
+      AND (a.disabled_at IS NULL OR s.submitted_at<a.disabled_at)
+      AND s.submitted_at>=$2 AND s.submitted_at<$3 AND s.submitted_at<=$4),
+ 'logs',(SELECT jsonb_agg(jsonb_build_object('id',l.id::text,'reviewedBy',l.reviewed_by::text,
+           'problemId',l.problem_id::text,'date',l.practiced_on,'outcome',l.outcome) ORDER BY l.id)
+    FROM training_log l WHERE l.member_id=$1 AND l.reviewed_by IS NOT NULL
+      AND l.practiced_on>=($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date
+      AND l.practiced_on<($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date
+      AND l.practiced_on<=($4::timestamptz AT TIME ZONE 'Asia/Shanghai')::date),
  'practice',(SELECT jsonb_agg(jsonb_build_object('day',d.practiced_on,'problemId',d.problem_id::text,
            'solved',d.solved,'firstOn',s.first_on) ORDER BY d.practiced_on,d.problem_id)
    FROM practice_day d LEFT JOIN first_observed_solve s USING(member_id,problem_id)
