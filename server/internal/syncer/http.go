@@ -23,12 +23,16 @@ const (
 type Service struct {
 	db              *pgxpool.Pool
 	registry        *platform.Registry
+	accountInterval time.Duration
 	contestInterval time.Duration
 	feedWake        map[string]chan struct{}
 }
 
 func New(db *pgxpool.Pool, registry *platform.Registry) *Service {
-	s := &Service{db: db, registry: registry, contestInterval: 30 * time.Minute, feedWake: make(map[string]chan struct{})}
+	s := &Service{
+		db: db, registry: registry, feedWake: make(map[string]chan struct{}),
+		accountInterval: 30 * time.Minute, contestInterval: 30 * time.Minute,
+	}
 	for _, info := range registry.List() {
 		if info.DiscoverContests {
 			s.feedWake[info.Code] = make(chan struct{}, 1)
@@ -41,6 +45,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/accounts/{accountId}/sync", s.create(accountJob, "accountId"))
 	mux.HandleFunc("POST /api/v1/contests/{id}/sync", httpx.RequireCoach(s.create(contestJob, "id")))
 	mux.HandleFunc("GET /api/v1/jobs/{jobId}", s.get)
+	mux.HandleFunc("GET /api/v1/operations/sync", s.operations)
 	mux.HandleFunc("GET /api/v1/contest-feeds", httpx.RequireCoach(s.feeds))
 	mux.HandleFunc("POST /api/v1/contest-feeds/{platform}/refresh", httpx.RequireCoach(s.refresh))
 }

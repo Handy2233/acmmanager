@@ -165,6 +165,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry)
 	}
 	jobs := syncer.New(pool, registry)
 	jobs.SetContestInterval(contestInterval)
+	jobs.SetAccountInterval(interval)
 	handler := httpapi.Handler(pool, registry, env("ACM_WEB_DIR", "web/dist"), secure, jobs.Register)
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	done := make(chan struct{})
