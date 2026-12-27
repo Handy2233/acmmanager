@@ -12,15 +12,12 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata"
 
 	"acmmanager/server/internal/adapters"
 	"acmmanager/server/internal/httpapi"
-	"acmmanager/server/internal/httpx"
-	"acmmanager/server/internal/identity"
 	"acmmanager/server/internal/platform"
 	"acmmanager/server/internal/store"
 	"acmmanager/server/internal/syncer"
@@ -64,8 +61,8 @@ func run() error {
 		fmt.Println("ACM Manager", version)
 		return nil
 	}
-	if command != "serve" && command != "migrate" && command != "create-user" && command != "check" {
-		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | create-user -code CODE -name NAME -role coach|admin|member]")
+	if command != "serve" && command != "migrate" && command != "create-user" && command != "reset-password" && command != "check" {
+		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | create-user -code CODE -name NAME -role coach|admin|member [-require-change] | reset-password -code CODE]")
 	}
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -116,41 +113,13 @@ func run() error {
 		return nil
 	case "create-user":
 		return createUser(ctx, pool, args)
+	case "reset-password":
+		return resetPassword(ctx, pool, args)
 	}
 	if len(args) != 0 {
 		return fmt.Errorf("%s takes no arguments", command)
 	}
 	return serve(ctx, pool, registry, command == "check")
-}
-
-func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
-	flags := flag.NewFlagSet("create-user", flag.ContinueOnError)
-	role := flags.String("role", "", "member, coach or admin")
-	code := flags.String("code", "", "unique team code")
-	name := flags.String("name", "", "display name")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 || *role == "" || *code == "" || *name == "" {
-		return errors.New("provide -role, -code and -name")
-	}
-	password := os.Getenv("ACM_INITIAL_PASSWORD")
-	if path := os.Getenv("ACM_INITIAL_PASSWORD_FILE"); path != "" {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return errors.New("cannot read ACM_INITIAL_PASSWORD_FILE")
-		}
-		password = strings.TrimRight(string(data), "\r\n")
-	}
-	if password == "" {
-		return errors.New("provide ACM_INITIAL_PASSWORD_FILE or ACM_INITIAL_PASSWORD only for this command")
-	}
-	u, err := identity.CreateMember(ctx, pool, httpx.User{}, httpx.User{Code: *code, DisplayName: strings.TrimSpace(*name), Role: *role}, password)
-	if err != nil {
-		return errors.New("cannot create user: verify role, code, name, password (10–72 bytes), database migrations and whether the code is already in use")
-	}
-	slog.Info("created user", "id", u.ID, "role", u.Role)
-	return nil
 }
 
 func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry, checkOnly bool) error {

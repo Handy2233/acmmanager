@@ -80,7 +80,7 @@ func CreateMember(ctx context.Context, pool *pgxpool.Pool, actor httpx.User, u h
 	if err != nil {
 		return httpx.User{}, err
 	}
-	u.MustChangePassword = actor.ID != 0
+	u.MustChangePassword = actor.ID != 0 || u.MustChangePassword
 	err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `INSERT INTO member(code,display_name,role,password_hash,must_change_password)
             VALUES($1,$2,$3,$4,$5) RETURNING id`, u.Code, u.DisplayName, u.Role, hash, u.MustChangePassword).Scan(&u.ID)
@@ -90,6 +90,36 @@ func CreateMember(ctx context.Context, pool *pgxpool.Pool, actor httpx.User, u h
 		return httpx.Audit(ctx, tx, actor.ID, "member.create", "member:"+asText(u.ID), map[string]string{"role": u.Role})
 	})
 	return u, err
+}
+
+// ResetLocalPassword is an operator action for recovering an active account.
+// It never unarchives an account, changes its role, or resets an OJ identity.
+func ResetLocalPassword(ctx context.Context, pool *pgxpool.Pool, code, password string) error {
+	if !validCode(code) {
+		return errForm
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var id int64
+		var previous string
+		if err := tx.QueryRow(ctx, `SELECT id,coalesce(password_hash,'') FROM member
+            WHERE code=$1 AND archived_at IS NULL FOR UPDATE`, code).Scan(&id, &previous); err != nil {
+			return err
+		}
+		if matches(password, previous) {
+			return errors.New("new password required")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE member SET password_hash=$1,must_change_password=true WHERE id=$2", hash, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE member_id=$1", id); err != nil {
+			return err
+		}
+		return httpx.Audit(ctx, tx, 0, "member.recover", "member:"+asText(id), map[string]bool{"passwordReset": true})
+	})
 }
 
 func (s *service) create(w http.ResponseWriter, r *http.Request) {
