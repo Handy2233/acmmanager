@@ -122,33 +122,20 @@ func (s service) publish(w http.ResponseWriter, r *http.Request) {
 	// Results, source evidence and revision number come from one consistent
 	// snapshot. The unique key prevents two coaches publishing the same revision.
 	err = pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		var rev int
-		var asOf time.Time
+		p := publication{scope: scope, request: in}
 		err := tx.QueryRow(ctx, `SELECT coalesce(max(revision),0)+1,now() FROM report_snapshot
-            WHERE purpose=$1 AND scope_key=$2`, in.Purpose, scope.key).Scan(&rev, &asOf)
+            WHERE purpose=$1 AND scope_key=$2`, in.Purpose, scope.key).Scan(&p.revision, &p.asOf)
 		if err != nil {
 			return err
 		}
-		if rev > 1 && in.Note == "" {
-			return invalid("该范围已有历史版本，请填写本次修订说明")
+		if p.revision > 1 && in.Note == "" {
+			return invalid(revisionReason)
 		}
-		if scope.from.After(asOf) {
-			return invalid("不能发布尚未开始的周期")
-		}
-		payload, proof, version, err := scope.evaluate(ctx, tx, in.Purpose, asOf)
-		if err != nil {
+		if err = p.evaluate(ctx, tx); err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO report_snapshot(purpose,scope_key,revision,as_of,rule_version,
-            input_evidence,result_data,published_by,member_id,selection_id,starts_on,until_on,note)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,nullif($9::bigint,0),nullif($10::bigint,0),
-                 nullif($11::text,'')::date,nullif($12::text,'')::date,$13) RETURNING id`,
-			in.Purpose, scope.key, rev, asOf, version, proof, payload, actor.ID, scope.memberID, scope.selectionID, in.From, in.Until, in.Note).Scan(&id)
-		if err != nil {
-			return err
-		}
-		return httpx.Audit(ctx, tx, actor.ID, "report.publish", "report:"+strconv.FormatInt(id, 10),
-			map[string]any{"revision": rev, "scope": scope.key, "purpose": in.Purpose})
+		id, err = p.store(ctx, tx, actor.ID)
+		return err
 	})
 	if err != nil {
 		fail(w, r, err)
@@ -157,15 +144,54 @@ func (s service) publish(w http.ResponseWriter, r *http.Request) {
 	reply(w, id, 201)
 }
 
-func (p scope) evaluate(ctx context.Context, tx pgx.Tx, purpose string, at time.Time) (any, any, string, error) {
-	switch purpose {
+const revisionReason = "该范围已有历史版本，请填写本次修订说明"
+
+// A publication contains the exact result and private evidence observed in
+// one database snapshot. Single and batch publication share all gates.
+type publication struct {
+	scope
+	request
+	revision    int
+	asOf        time.Time
+	payload     any
+	proof       any
+	version     string
+	blocked     string
+	openAppeals []int64
+}
+
+func (p *publication) store(ctx context.Context, tx pgx.Tx, actorID int64) (int64, error) {
+	if p.blocked != "" {
+		return 0, invalid(p.blocked)
+	}
+	if p.revision > 1 && p.Note == "" {
+		return 0, invalid(revisionReason)
+	}
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO report_snapshot(purpose,scope_key,revision,as_of,rule_version,
+            input_evidence,result_data,published_by,member_id,selection_id,starts_on,until_on,note)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,nullif($9::bigint,0),nullif($10::bigint,0),
+                 nullif($11::text,'')::date,nullif($12::text,'')::date,$13) RETURNING id`,
+		p.Purpose, p.key, p.revision, p.asOf, p.version, p.proof, p.payload, actorID, p.memberID, p.selectionID, p.From, p.Until, p.Note).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	return id, httpx.Audit(ctx, tx, actorID, "report.publish", "report:"+strconv.FormatInt(id, 10),
+		map[string]any{"revision": p.revision, "scope": p.key, "purpose": p.Purpose})
+}
+
+func (p *publication) evaluate(ctx context.Context, tx pgx.Tx) error {
+	if p.from.After(p.asOf) {
+		return invalid("不能发布尚未开始的周期")
+	}
+	switch p.Purpose {
 	case "selection":
 		result, err := selection.Summary(ctx, tx, p.selectionID)
 		if err != nil {
-			return nil, nil, "", err
+			return err
 		}
 		if result.Provisional {
-			return nil, nil, "", invalid("本次选拔仍为试算，请先核对场次、候选人和缺失的成绩")
+			return invalid("本次选拔仍为试算，请先核对场次、候选人和缺失的成绩")
 		}
 		var pending bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM appeal a
@@ -173,47 +199,79 @@ func (p scope) evaluate(ctx context.Context, tx pgx.Tx, purpose string, at time.
             JOIN selection_round sr ON sr.selection_id=sm.selection_id AND sr.contest_id=a.object_id
             WHERE sm.selection_id=$1 AND a.kind='result' AND a.resolved_at IS NULL)`, p.selectionID).Scan(&pending)
 		if err != nil {
-			return nil, nil, "", err
+			return err
 		}
 		if pending {
-			return nil, nil, "", invalid("该批次仍有比赛成绩更正申请待处理")
+			return invalid("该批次仍有比赛成绩更正申请待处理")
 		}
-		return result, map[string]any{"minimumRounds": result.MinRounds, "contestIds": result.ContestIDs,
-			"memberIds": result.MemberIDs, "candidates": result.Candidates}, result.RuleVersion, nil
+		p.payload, p.version = result, result.RuleVersion
+		p.proof = map[string]any{"minimumRounds": result.MinRounds, "contestIds": result.ContestIDs,
+			"memberIds": result.MemberIDs, "candidates": result.Candidates}
+		return nil
 	case "assessment":
-		result, err := evaluation.Assessment(ctx, tx, p.memberID, p.from, p.until, at)
+		result, err := evaluation.Assessment(ctx, tx, p.memberID, p.from, p.until, p.asOf)
 		if err != nil {
-			return nil, nil, "", err
+			return err
 		}
 		if result.HasPending() {
-			return nil, nil, "", invalid("考核仍有出勤或任务待核，不能发布")
+			p.blocked = "考核仍有出勤或任务待核，不能发布"
+		} else if result.Attendance.Eligible+result.Attendance.Excused+result.Tasks.Eligible+result.Tasks.Excused == 0 {
+			p.blocked = "本期没有已结束的应到场次或已到期的任务"
 		}
-		var open bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM appeal a
-            LEFT JOIN contest c ON c.id=a.object_id AND a.kind IN ('contest','result')
-            LEFT JOIN task t ON t.id=a.object_id AND a.kind='task'
-            WHERE a.member_id=$1 AND a.resolved_at IS NULL
-              AND coalesce(c.ends_at,t.due_at)>=$2 AND coalesce(c.ends_at,t.due_at)<$3)`, p.memberID, p.from, p.until).Scan(&open)
+		p.payload, p.version = result, result.Meta.RuleVersion
+		p.proof, err = p.evidence(ctx, tx, p.asOf, assessmentEvidence)
 		if err != nil {
-			return nil, nil, "", err
+			return err
 		}
-		if open {
-			return nil, nil, "", invalid("该队员在本期仍有未处理的考核异议")
+	case "growth":
+		result, err := evaluation.Growth(ctx, tx, p.memberID, p.from, p.until, p.asOf)
+		if err != nil {
+			return err
 		}
-		if result.Attendance.Eligible+result.Attendance.Excused+result.Tasks.Eligible+result.Tasks.Excused == 0 {
-			return nil, nil, "", invalid("本期没有已结束的应到场次或已到期的任务")
+		// A fully covered period with no attempts is an observed zero. A
+		// calendar entry or a waiting log alone supplies no training facts.
+		if result.ActiveDays == nil && result.Contests == 0 && result.Upsolve.Eligible <= result.Upsolve.Unknown {
+			p.blocked = "本期没有已核实的训练记录、个人终榜或补题结论，且训练来源未完整覆盖"
 		}
-		proof, err := p.evidence(ctx, tx, at, assessmentEvidence)
-		return result, proof, result.Meta.RuleVersion, err
+		p.payload, p.version = result, result.Meta.RuleVersion
+		p.proof, err = p.evidence(ctx, tx, p.asOf, growthEvidence)
+		if err != nil {
+			return err
+		}
 	default:
-		result, err := evaluation.Growth(ctx, tx, p.memberID, p.from, p.until, at)
-		if err != nil {
-			return nil, nil, "", err
-		}
-		proof, err := p.evidence(ctx, tx, at, growthEvidence)
-		return result, proof, result.Meta.RuleVersion, err
+		return invalid("请选择有效的报告类型")
 	}
+	err := tx.QueryRow(ctx, activeAppeals, p.memberID, p.from, p.until, p.asOf, p.Purpose).Scan(&p.openAppeals)
+	if err != nil {
+		return err
+	}
+	if len(p.openAppeals) > 0 {
+		if p.Purpose == "growth" {
+			p.blocked = "该队员在本期仍有未处理的成长、成绩或补题异议"
+		} else {
+			p.blocked = "该队员在本期仍有未处理的考核异议"
+		}
+	}
+	return nil
 }
+
+// Appeals on reports apply only to that member and reporting period. For
+// underlying facts, the contest end or task deadline defines the period.
+const activeAppeals = `SELECT coalesce(array_agg(a.id ORDER BY a.id),'{}'::bigint[])
+    FROM appeal a
+    LEFT JOIN contest c ON c.id=a.object_id AND a.kind IN ('contest','result')
+    LEFT JOIN task t ON t.id=a.object_id AND a.kind='task'
+    LEFT JOIN contest tc ON tc.id=t.contest_id
+    LEFT JOIN report_snapshot h ON h.id=a.object_id AND a.kind='growth'
+    WHERE a.member_id=$1 AND a.resolved_at IS NULL AND (
+        ($5='growth' AND h.member_id=a.member_id AND h.purpose='growth'
+            AND h.starts_on=($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date
+            AND h.until_on=($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date)
+        OR (c.ends_at>=$2 AND c.ends_at<$3 AND c.ends_at<=$4 AND c.phase<>'cancelled'
+            AND ($5='assessment' OR (a.kind='result' AND c.format='solo' AND c.kind<>'virtual')))
+        OR (t.member_id=a.member_id AND t.due_at>=$2 AND t.due_at<$3 AND t.due_at<=$4
+            AND (tc.id IS NULL OR tc.phase<>'cancelled') AND ($5='assessment' OR t.kind='upsolve'))
+    )`
 
 func (p scope) evidence(ctx context.Context, tx pgx.Tx, at time.Time, q string) (json.RawMessage, error) {
 	var data json.RawMessage
@@ -236,7 +294,7 @@ const assessmentEvidence = `SELECT jsonb_build_object(
 const growthEvidence = `SELECT jsonb_build_object(
  'submissions',(SELECT jsonb_agg(jsonb_build_object('platform',s.platform,'externalId',s.external_id,
            'problemKey',s.problem_key,'submittedAt',s.submitted_at,'batchId',s.batch_id::text,'verdict',s.verdict)
-           ORDER BY s.submitted_at,s.external_id)
+           ORDER BY s.submitted_at,s.external_id,s.platform)
     FROM submission s JOIN oj_account a ON a.id=s.account_id
     JOIN source_batch b ON b.id=s.batch_id AND b.phase='committed'
     WHERE a.member_id=$1 AND a.verified_at IS NOT NULL AND s.is_final
@@ -268,6 +326,7 @@ const growthEvidence = `SELECT jsonb_build_object(
     LEFT JOIN contest_scoring cs ON cs.contest_id=c.id
     WHERE r.member_id=$1 AND c.format='solo' AND c.phase='final' AND c.kind<>'virtual'
       AND c.ends_at>=$2 AND c.ends_at<$3 AND c.ends_at<=$4),
- 'upsolve',(SELECT jsonb_agg(jsonb_build_object('taskId',t.id::text,'decision',t.decision,'dueAt',t.due_at) ORDER BY t.id)
+ 'upsolve',(SELECT jsonb_agg(jsonb_build_object('taskId',t.id::text,'decision',t.decision,
+          'dueAt',t.due_at,'problemId',t.problem_id::text,'evidence',t.evidence) ORDER BY t.id)
     FROM task t JOIN contest c ON c.id=t.contest_id WHERE t.member_id=$1 AND t.kind='upsolve'
       AND t.due_at>=$2 AND t.due_at<$3 AND t.due_at<=$4 AND c.phase<>'cancelled'))`
