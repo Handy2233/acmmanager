@@ -1,0 +1,24 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+import type { Role } from './api/types'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    roles?: Role[]
+    title?: string
+  }
+}
+
+export const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    { path: '/', redirect: '/members' },
+    { path: '/members', component: () => import('./features/members/MembersPage.vue'), meta: { roles: ['coach', 'admin'], title: '成员管理' } },
+    { path: '/accounts', component: () => import('./features/accounts/AccountsPage.vue'), meta: { roles: ['coach', 'member'], title: '平台账号' } },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+  scrollBehavior: () => ({ top: 0 }),
+})
+
+export function homeFor(role: Role): string {
+  return role === 'member' ? '/accounts' : '/members'
+}

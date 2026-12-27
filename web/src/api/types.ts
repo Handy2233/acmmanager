@@ -1,0 +1,54 @@
+// The API transmits bigint IDs as strings. Do not cast them to JavaScript numbers.
+export type Id = string
+export type Role = 'member' | 'coach' | 'admin'
+export interface Member {
+  id: Id
+  code: string
+  displayName: string
+  role: Role
+  archived: boolean
+  mustChangePassword: boolean
+}
+export interface Session {
+  user: Member
+  csrfToken: string
+}
+export type ImportKind = 'results' | 'cells' | 'tasks'
+export interface Platform {
+  code: string
+  name: string
+  bindAccount: boolean
+  syncSubmissions: boolean
+  syncStandings: boolean
+  importKinds: ImportKind[]
+}
+export interface Account {
+  id: Id
+  memberId: Id
+  platform: string
+  externalKey: string
+  verified: boolean
+  coveredFrom: string | null
+  coveredUntil: string | null
+}
+export interface Resource {
+  id: Id
+}
+export interface ImportPreview {
+  batchId: Id
+  etag: string
+  phase: 'preview' | 'rejected' | 'committed'
+  added: number
+  changed: number
+  unchanged: number
+  changes: Array<{ row: number; field: string; before: string | null; after: string | null }>
+  issues: Array<{ row: number; field: string; reason: string }>
+  headers: string[]
+  rows: Array<{ row: number; values: string[] }>
+}
+export interface Job {
+  status: 'queued' | 'running' | 'done' | 'failed'
+  attempts: number
+  message?: string
+  preview?: ImportPreview
+}

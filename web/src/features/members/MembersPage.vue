@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Link2, Plus, Search, Users } from '@lucide/vue'
+import { isAdmin, isCoach, get, post, patch, user } from '../../api/client'
+import type { Member, Role } from '../../api/types'
+import { notify, useResource, useAction } from '../../shared/state'
+import { checkPassword, firstLetter, roles } from '../../shared/format'
+import { matchesMember } from '../../shared/members'
+import Dialog from '../../components/Dialog.vue'
+import Feedback from '../../components/Feedback.vue'
+
+const { data, error, loading, reload } = useResource(signal => get<Member[]>('/members', signal))
+const { busy, error: saveError, run } = useAction()
+const text = ref('')
+const archived = ref(false)
+const visible = computed(() => (data.value ?? []).filter(m => isAdmin.value || m.role === 'member'))
+const people = computed(() => visible.value.filter(m => m.archived === archived.value && matchesMember(m, text.value)))
+
+type Mode = 'create' | 'name' | 'password' | 'archive'
+const mode = ref<Mode>()
+const person = ref<Member>()
+const code = ref('')
+const name = ref('')
+const password = ref('')
+const role = ref<Role>('member')
+const title = computed(() => {
+  if (mode.value === 'name') return '修改姓名'
+  if (mode.value === 'password') return '重置密码'
+  if (mode.value === 'archive') return person.value?.archived ? '恢复账号' : '停用账号'
+  return isAdmin.value ? '创建账号' : '添加队员'
+})
+function open(next: Mode, m?: Member) {
+  person.value = m
+  mode.value = next
+  saveError.value = ''
+  role.value = 'member'
+  code.value = ''
+  name.value = m?.displayName ?? ''
+  password.value = ''
+}
+function close() {
+  mode.value = undefined
+  password.value = ''
+}
+function save() {
+  void run(async () => {
+    const current = person.value
+    if (mode.value === 'password' || mode.value === 'create') checkPassword(password.value)
+    if (!current) {
+      if (!code.value || !name.value) throw new Error('请填写队内编号和姓名。')
+      await post<Member>('/members', {code: code.value, displayName: name.value, password: password.value, role: role.value})
+      archived.value = false
+      text.value = ''
+    } else {
+      const body = mode.value === 'name' ? { displayName: name.value }
+        : mode.value === 'password' ? { password: password.value } : { archived: !current.archived }
+      await patch<Member>(`/members/${current.id}`, body)
+    }
+    notify(title.value + '成功')
+    close()
+    await reload()
+  })
+}
+</script>
+
+<template>
+  <div class="page-head">
+    <h1>{{ isAdmin ? '账号管理' : '队员名册' }}</h1>
+    <button class="button main" @click="open('create')"><Plus />{{ isAdmin ? '创建账号' : '添加队员' }}</button>
+  </div>
+  <section class="card">
+    <div class="card-head">
+      <div class="tabs">
+        <button :aria-pressed="!archived" @click="archived = false">使用中</button>
+        <button :aria-pressed="archived" @click="archived = true">已停用</button>
+      </div>
+      <label class="search"><Search /><input type="search" placeholder="搜索姓名或队内编号" aria-label="搜索姓名或队内编号" v-model="text"></label>
+    </div>
+
+    <Feedback v-if="loading || error" :loading="loading" :error="error" @retry="reload" />
+    <Feedback v-else-if="!people.length" :empty="text ? '没有找到匹配的账号' : archived ? '没有已停用的账号' : '名册为空，请先添加队员。'" />
+    <template v-else>
+      <div class="table-scroll">
+        <table class="responsive">
+          <thead><tr><th>姓名</th><th>队内编号</th><th v-if="isAdmin">角色</th><th>账号状态</th><th class="right">操作</th></tr></thead>
+          <tbody>
+            <tr v-for="m in people" :key="m.id">
+              <td><div class="row"><span class="avatar">{{ firstLetter(m.displayName) }}</span><strong>{{ m.displayName }}</strong><span v-if="m.id === user?.id" class="mini">本人</span></div></td>
+              <td data-title="队内编号">{{ m.code }}</td>
+              <td v-if="isAdmin" data-title="角色">{{ roles[m.role] }}</td>
+              <td data-title="账号状态">
+                <span v-if="m.archived" class="tag">已停用</span>
+                <span v-else-if="m.mustChangePassword" class="tag warn">待改密</span>
+                <span v-else class="tag ok">已启用</span>
+              </td>
+              <td class="action-cell">
+                <div class="actions">
+                  <template v-if="m.id === user?.id"><span class="mini">从个人菜单修改密码</span></template>
+                  <template v-else>
+                    <RouterLink v-if="isCoach && !m.archived" :to="{ path: '/accounts', query: { member: m.id } }" class="text-button"><Link2 />平台账号</RouterLink>
+                    <button v-if="!m.archived" class="text-button" @click="open('name', m)">编辑</button>
+                    <button v-if="!m.archived" class="text-button" @click="open('password', m)">重置密码</button>
+                    <button class="text-button" :class="{ danger: !m.archived }" @click="open('archive', m)">{{ m.archived ? '恢复' : '停用' }}</button>
+                  </template>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint row summary"><Users />共 {{ people.length }} 个账号</p>
+    </template>
+  </section>
+
+  <Dialog v-if="mode" :title="title" :caption="person && person.displayName + ' · ' + person.code" :busy="busy" @close="close">
+    <form class="flow" @submit.prevent="save">
+      <label v-if="mode === 'create'" class="field">
+        <span>队内编号</span><input v-model.trim="code" required maxlength="64" autocomplete="off" placeholder="用于登录和成绩匹配">
+      </label>
+      <label v-if="mode === 'name' || mode === 'create'" class="field">
+        <span>姓名</span><input v-model.trim="name" required maxlength="80" autocomplete="off">
+      </label>
+      <label v-if="isAdmin && mode === 'create'" class="field">
+        <span>角色</span><select v-model="role"><option v-for="(label, key) in roles" :key="key" :value="key">{{ label }}</option></select>
+      </label>
+      <template v-if="mode === 'password' || mode === 'create'">
+        <label class="field">
+          <span>初始密码</span><input v-model="password" required type="password" autocomplete="new-password" placeholder="10 至 72 字节">
+        </label>
+        <p class="hint">请安全转交初始密码。此账号下次登录后须先更改密码。</p>
+      </template>
+      <p v-if="mode === 'archive'" class="notice" :class="{ warn: !person?.archived }">
+        {{ person?.archived ? '恢复后，该账号可以重新登录。' : '停用后将注销当前会话，历史成绩和训练记录会保留。' }}
+      </p>
+      <div v-if="saveError" role="alert" class="notice error">{{ saveError }}</div>
+      <div class="actions form-actions">
+        <button class="button" type="button" :disabled="busy" @click="close">取消</button>
+        <button class="button" :class="mode === 'archive' && !person?.archived ? 'danger' : 'main'" :disabled="busy">{{ busy ? '正在保存' : title }}</button>
+      </div>
+    </form>
+  </Dialog>
+</template>
+
+<style scoped>
+.search { width: min(100%, 254px) }
+td .actions { gap: 16px }
+.summary { border-top: 1px solid var(--faint); padding: 12px var(--gutter) }
+.summary svg { width: 16px }
+@media (max-width:560px) {
+  .search { width: 100% }
+  td .actions { gap: 12px }
+}
+</style>
