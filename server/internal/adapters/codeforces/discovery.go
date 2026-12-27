@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,50 +12,8 @@ import (
 	"unicode/utf8"
 
 	"acmmanager/server/internal/platform"
+	"acmmanager/server/internal/series"
 )
-
-var (
-	// A sponsor can prefix or replace "Codeforces Round". The explicit
-	// division, not the name of the sponsor or the scoring system, is key.
-	division    = regexp.MustCompile(`(?i)\bdiv(?:ision)?\.?\s*([0-9]+)\b(?:\s*(?:\+|&|/|and)\s*(?:div(?:ision)?\.?\s*)?([0-9]+)\b)?`)
-	excluded    = regexp.MustCompile(`(?i)\b(gym|mashup|cancell?ed|postponed|testing round|practice|virtual|mirror|teams preferred|teams only|unofficial)\b`)
-	educational = regexp.MustCompile(`(?i)\beducational\b`)
-)
-
-func divisionSeries(title string) string {
-	if excluded.MatchString(title) {
-		return ""
-	}
-	var divisions [5]bool
-	for _, match := range division.FindAllStringSubmatch(title, -1) {
-		for _, v := range match[1:] {
-			if v == "" {
-				continue
-			}
-			if len(v) != 1 || v[0] < '1' || v[0] > '4' {
-				return ""
-			}
-			divisions[v[0]-'0'] = true
-		}
-	}
-	var label string
-	for i, ok := range divisions {
-		if !ok {
-			continue
-		}
-		if label != "" {
-			if label != "Div. 1" || i != 2 {
-				return ""
-			}
-			label += " + "
-		}
-		label += "Div. " + strconv.Itoa(i)
-	}
-	if label != "" && educational.MatchString(title) {
-		label = "Educational " + label
-	}
-	return label
-}
 
 type calendarEntry struct {
 	ID, StartTimeSeconds, DurationSeconds int64
@@ -88,13 +45,13 @@ func (c *Client) DiscoverContests(ctx context.Context, from, until time.Time) ([
 			continue
 		}
 		title := strings.Join(strings.Fields(e.Name), " ")
-		series := divisionSeries(title)
-		if series == "" {
+		label := series.Codeforces(title)
+		if label == "" {
 			continue
 		}
 		seen[e.ID] = true
 		events = append(events, platform.ScheduledContest{
-			ExternalKey: strconv.FormatInt(e.ID, 10), Title: title, Ruleset: strings.ToLower(e.Type), Series: series,
+			ExternalKey: strconv.FormatInt(e.ID, 10), Title: title, Ruleset: strings.ToLower(e.Type), Series: label,
 			StartsAt: start, EndsAt: time.Unix(e.StartTimeSeconds+e.DurationSeconds, 0).UTC(),
 		})
 	}

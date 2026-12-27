@@ -13,26 +13,13 @@ import (
 	"unicode/utf8"
 
 	"acmmanager/server/internal/platform"
+	"acmmanager/server/internal/series"
 )
 
 var (
 	calendarData  = regexp.MustCompile(`\bdata-json\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 	calendarPages = regexp.MustCompile(`\bdata-total=["']([0-9]+)["']`)
-	seriesName    = regexp.MustCompile(`(?i)^牛客(周赛|小白月赛|月赛|练习赛|挑战赛)(?:\s*(?:round\.?\s*)?[#第]?\s*[0-9]+(?:期|场)?(?:$|[^0-9a-z].*)|$)`)
 )
-
-// Series identifies only the four original series. The official listings
-// also include holiday camps, regional events and school competitions.
-func Series(title string) string {
-	parts := seriesName.FindStringSubmatch(strings.TrimSpace(title))
-	if parts == nil {
-		return ""
-	}
-	if parts[1] == "月赛" {
-		return "牛客小白月赛"
-	}
-	return "牛客" + parts[1]
-}
 
 type calendarItem struct {
 	ContestID, ContestStartTime, ContestEndTime int64
@@ -74,7 +61,7 @@ func parseCalendar(raw []byte) ([]calendarItem, int, error) {
 		if item.ContestID < 1 || !digits.MatchString(strconv.FormatInt(item.ContestID, 10)) ||
 			item.ContestStartTime < 1 || item.ContestEndTime <= item.ContestStartTime || item.ContestEndTime > 253402300799999 ||
 			strings.TrimSpace(item.ContestName) == "" || utf8.RuneCountInString(item.ContestName) > 160 || strings.IndexFunc(item.ContestName, unicode.IsControl) >= 0 {
-			if Series(item.ContestName) != "" {
+			if series.Nowcoder(item.ContestName) != "" {
 				return nil, 0, invalid
 			}
 			continue
@@ -121,8 +108,8 @@ func (c *Client) DiscoverContests(ctx context.Context, from, until time.Time) ([
 				continue
 			}
 			title := strings.Join(strings.Fields(item.ContestName), " ")
-			series := Series(title)
-			if series == "" {
+			label := series.Nowcoder(title)
+			if label == "" {
 				continue
 			}
 			rules := "other"
@@ -133,7 +120,7 @@ func (c *Client) DiscoverContests(ctx context.Context, from, until time.Time) ([
 				rules = "icpc"
 			}
 			key := strconv.FormatInt(item.ContestID, 10)
-			events = append(events, platform.ScheduledContest{ExternalKey: key, Title: title, Series: series, Ruleset: rules, StartsAt: start, EndsAt: time.UnixMilli(item.ContestEndTime).UTC()})
+			events = append(events, platform.ScheduledContest{ExternalKey: key, Title: title, Series: label, Ruleset: rules, StartsAt: start, EndsAt: time.UnixMilli(item.ContestEndTime).UTC()})
 			seen[item.ContestID] = true
 		}
 		if covered || page >= pages || !from.Before(time.Now()) {
