@@ -5,15 +5,17 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"acmmanager/server/internal/platform"
 )
 
 type standings struct {
 	Contest struct {
-		ID          int64
-		Type, Phase string
-		Frozen      *bool
+		ID                                int64
+		Name, Type, Phase                 string
+		Frozen                            *bool
+		StartTimeSeconds, DurationSeconds int64
 	}
 	Problems []problem
 	Rows     []struct {
@@ -47,11 +49,20 @@ func (c *Client) Standings(ctx context.Context, contest string) (platform.Standi
 	if strconv.FormatInt(event.ID, 10) != contest || event.Frozen == nil {
 		return empty, ErrInvalid
 	}
-	if event.Phase != "FINISHED" || *event.Frozen {
-		return empty, ErrPending
-	}
 	if event.Type != "CF" && event.Type != "ICPC" && event.Type != "IOI" {
 		return empty, ErrInvalid
+	}
+	result := platform.Standings{
+		Title: event.Name, Ruleset: strings.ToLower(event.Type),
+		Notice: "仅含官方公开榜单中的正式个人参赛记录，不含虚拟赛和非正式参赛。",
+	}
+	if event.StartTimeSeconds > 0 && event.DurationSeconds > 0 {
+		result.StartsAt = time.Unix(event.StartTimeSeconds, 0).UTC()
+		result.EndsAt = time.Unix(event.StartTimeSeconds+event.DurationSeconds, 0).UTC()
+	}
+	if event.Phase != "FINISHED" || *event.Frozen {
+		result.Notice = "比赛尚未结束、封榜或终测中，仅返回公开赛程。"
+		return result, nil
 	}
 	if len(board.Problems) == 0 || board.Rows == nil {
 		return empty, ErrInvalid
@@ -64,8 +75,15 @@ func (c *Client) Standings(ctx context.Context, contest string) (platform.Standi
 		}
 		labels[label] = true
 		board.Problems[i].Index = label
+		problemContest := p.ContestID
+		if problemContest == 0 {
+			problemContest = event.ID
+		}
+		result.Problems = append(result.Problems, platform.ContestProblem{
+			Label: label, Name: p.Name, ExternalKey: strconv.FormatInt(problemContest, 10) + label,
+		})
 	}
-	result := platform.Standings{Final: true}
+	result.Final = true
 	for _, row := range board.Rows {
 		if row.Party.ParticipantType != "CONTESTANT" || !row.Party.personal() {
 			continue

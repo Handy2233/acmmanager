@@ -5,7 +5,6 @@ package codeforces
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -16,14 +15,24 @@ import (
 	"acmmanager/server/internal/platform"
 )
 
+// failure is the safe, actionable part of a failed synchronization. Only
+// fixed summaries are exposed to users, never API comments or credentials.
+type failure struct {
+	message string
+	retry   bool
+}
+
+func (f *failure) Error() string               { return f.message }
+func (f *failure) SyncFailure() (string, bool) { return f.message, f.retry }
+
 var (
-	ErrHandle      = errors.New("invalid or renamed Codeforces handle")
-	ErrContest     = errors.New("invalid or inaccessible Codeforces contest")
-	ErrPending     = errors.New("Codeforces standings are not final")
-	ErrRateLimited = errors.New("Codeforces request limit")
-	ErrUnavailable = errors.New("Codeforces service unavailable")
-	ErrInvalid     = errors.New("unexpected Codeforces response")
-	ErrCursor      = errors.New("invalid Codeforces checkpoint")
+	ErrHandle      = &failure{"Codeforces 账号无效或已更名，请核验账号", false}
+	ErrContest     = &failure{"无法获取 Codeforces 公开榜单，请检查比赛编号和可见范围", false}
+	ErrPending     = &failure{"Codeforces 终榜尚未公布，请稍后再试", false}
+	ErrRateLimited = &failure{"Codeforces 请求频率受限", true}
+	ErrUnavailable = &failure{"Codeforces 暂时无法访问", true}
+	ErrInvalid     = &failure{"Codeforces 数据格式异常，未推进同步进度", false}
+	ErrCursor      = &failure{"Codeforces 同步进度无效，请联系管理员", false}
 
 	handlePattern  = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,100}$`)
 	contestPattern = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)

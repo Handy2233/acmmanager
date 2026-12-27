@@ -196,9 +196,14 @@ func (s *service) get(w http.ResponseWriter, r *http.Request, id int64) {
 			response = list
 			return nil
 		}
-		problems, err := rowsOf[problemInfo](ctx, tx, problemsSQL, id, list[0].Platform)
-		if err != nil {
-			return err
+		// Problem names and tags can reveal a coach's selection set before
+		// the event. Hide them from competitors until the board is released.
+		problems := []problemInfo{}
+		if viewer == 0 || list[0].Phase == "final" {
+			problems, err = rowsOf[problemInfo](ctx, tx, problemsSQL, id, list[0].Platform)
+			if err != nil {
+				return err
+			}
 		}
 		attendance, err := rowsOf[attendanceEntry](ctx, tx,
 			`SELECT member_id::text,status FROM attendance WHERE contest_id=$1 AND ($2::bigint=0 OR member_id=$2) ORDER BY member_id`, id, viewer)

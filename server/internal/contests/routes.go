@@ -29,6 +29,8 @@ func Register(mux *http.ServeMux, db *pgxpool.Pool, registry *platform.Registry)
 	mux.HandleFunc("POST /api/v1/contests", httpx.RequireCoach(s.create))
 	mux.HandleFunc("PATCH /api/v1/contests/{id}", httpx.RequireCoach(s.patch))
 	mux.HandleFunc("PUT /api/v1/contests/{id}/attendance", httpx.RequireCoach(s.updateAttendance))
+	mux.HandleFunc("POST /api/v1/imports/preview", httpx.RequireCoach(s.preview))
+	mux.HandleFunc("POST /api/v1/imports/{batchId}/confirm", httpx.RequireCoach(s.confirm))
 }
 
 // ValidationError is safe to return to a UI or job. Do not expose raw errors.
