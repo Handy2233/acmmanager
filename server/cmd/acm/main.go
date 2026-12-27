@@ -22,6 +22,7 @@ import (
 	"acmmanager/server/internal/identity"
 	"acmmanager/server/internal/platform"
 	"acmmanager/server/internal/store"
+	"acmmanager/server/internal/syncer"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -145,7 +146,16 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry)
 	if !secure {
 		slog.Warn("secure cookies disabled for local HTTP")
 	}
-	handler := httpapi.Handler(pool, registry, env("ACM_WEB_DIR", "web/dist"), secure)
+	interval, err := time.ParseDuration(env("ACM_SYNC_INTERVAL", "30m"))
+	if err != nil || interval < 0 || interval > 0 && interval < time.Minute {
+		return errors.New("ACM_SYNC_INTERVAL must be 0s or at least 1m")
+	}
+	jobs := syncer.New(pool, registry)
+	handler := httpapi.Handler(pool, registry, env("ACM_WEB_DIR", "web/dist"), secure, jobs.Register)
+	workerCtx, cancelWorkers := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); jobs.Run(workerCtx, interval) }()
+	defer func() { cancelWorkers(); <-done }()
 	srv := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
