@@ -20,16 +20,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const cookieName = "acm_session"
+const DefaultCookieName = "acm_session"
 const lifetime = 12 * time.Hour
 
 type service struct {
-	pool      *pgxpool.Pool
-	registry  *platform.Registry
-	secure    bool
-	hashSlots chan struct{}
-	mu        sync.Mutex
-	attempts  map[string]counter
+	pool       *pgxpool.Pool
+	registry   *platform.Registry
+	secure     bool
+	cookieName string
+	hashSlots  chan struct{}
+	mu         sync.Mutex
+	attempts   map[string]counter
 }
 
 type counter struct {
@@ -44,8 +45,11 @@ type session struct {
 
 // Routes adds identity handlers and wraps all authenticated routes in one
 // session boundary. The caller mounts the result under /api/v1/.
-func Routes(pool *pgxpool.Pool, registry *platform.Registry, secure bool, api *http.ServeMux) http.Handler {
-	s := &service{pool: pool, registry: registry, secure: secure, hashSlots: make(chan struct{}, 3), attempts: make(map[string]counter)}
+func Routes(pool *pgxpool.Pool, registry *platform.Registry, secure bool, cookieName string, api *http.ServeMux) http.Handler {
+	if cookieName == "" {
+		cookieName = DefaultCookieName
+	}
+	s := &service{pool: pool, registry: registry, secure: secure, cookieName: cookieName, hashSlots: make(chan struct{}, 3), attempts: make(map[string]counter)}
 	api.HandleFunc("GET /api/v1/session", s.session)
 	api.HandleFunc("POST /api/v1/logout", s.logout)
 	api.HandleFunc("POST /api/v1/password", s.password)
@@ -82,7 +86,7 @@ func tokenHash(raw string) []byte {
 }
 
 func (s *service) cookie(w http.ResponseWriter, raw string) {
-	c := http.Cookie{Name: cookieName, Value: raw, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.secure, MaxAge: int(lifetime.Seconds())}
+	c := http.Cookie{Name: s.cookieName, Value: raw, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.secure, MaxAge: int(lifetime.Seconds())}
 	if raw == "" {
 		c.MaxAge = -1
 	}
@@ -91,7 +95,7 @@ func (s *service) cookie(w http.ResponseWriter, raw string) {
 
 func (s *service) authenticated(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(cookieName)
+		cookie, err := r.Cookie(s.cookieName)
 		if err != nil || len(cookie.Value) != 43 {
 			httpx.Error(w, r, 401, "LOGIN_REQUIRED", "请先登录")
 			return
@@ -232,7 +236,7 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE expires_at<=now()"); err != nil {
 			return err
 		}
-		if old, e := r.Cookie(cookieName); e == nil {
+		if old, e := r.Cookie(s.cookieName); e == nil {
 			if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE token_hash=$1", tokenHash(old.Value)); err != nil {
 				return err
 			}
@@ -253,7 +257,7 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) logout(w http.ResponseWriter, r *http.Request) {
-	c, _ := r.Cookie(cookieName)
+	c, _ := r.Cookie(s.cookieName)
 	if _, err := s.pool.Exec(r.Context(), "DELETE FROM app_session WHERE token_hash=$1", tokenHash(c.Value)); err != nil {
 		httpx.Internal(w, r, err)
 		return

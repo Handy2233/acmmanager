@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,6 +26,8 @@ import (
 	"acmmanager/server/internal/syncer"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+const version = "1.0.0"
 
 func main() {
 	if err := run(); err != nil {
@@ -57,8 +60,12 @@ func run() error {
 		command = os.Args[1]
 	}
 	args := os.Args[min(len(os.Args), 2):]
-	if command != "serve" && command != "migrate" && command != "create-user" {
-		return errors.New("usage: acm [serve | migrate [-adopt-baseline] | create-user -code CODE -name NAME -role coach|admin|member]")
+	if command == "version" && len(args) == 0 {
+		fmt.Println("ACM Manager", version)
+		return nil
+	}
+	if command != "serve" && command != "migrate" && command != "create-user" && command != "check" {
+		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | create-user -code CODE -name NAME -role coach|admin|member]")
 	}
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -111,9 +118,9 @@ func run() error {
 		return createUser(ctx, pool, args)
 	}
 	if len(args) != 0 {
-		return errors.New("serve takes no arguments")
+		return fmt.Errorf("%s takes no arguments", command)
 	}
-	return serve(ctx, pool, registry)
+	return serve(ctx, pool, registry, command == "check")
 }
 
 func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
@@ -146,7 +153,7 @@ func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 	return nil
 }
 
-func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry) error {
+func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry, checkOnly bool) error {
 	secure, err := toggle("ACM_SECURE_COOKIE", true)
 	if err != nil {
 		return err
@@ -166,7 +173,37 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry)
 	jobs := syncer.New(pool, registry)
 	jobs.SetContestInterval(contestInterval)
 	jobs.SetAccountInterval(interval)
-	handler := httpapi.Handler(pool, registry, env("ACM_WEB_DIR", "web/dist"), secure, jobs.Register)
+	webDir := env("ACM_WEB_DIR", "web/dist")
+	apiOnly, err := toggle("ACM_API_ONLY", false)
+	if err != nil {
+		return err
+	}
+	if apiOnly {
+		webDir = ""
+	}
+	handler, err := httpapi.Handler(pool, registry, httpapi.Config{WebDir: webDir, Secure: secure,
+		TeamName: os.Getenv("ACM_TEAM_NAME"), CookieName: os.Getenv("ACM_COOKIE_NAME"), Version: version}, jobs.Register)
+	if err != nil {
+		return err
+	}
+	if checkOnly {
+		if _, err := net.ResolveTCPAddr("tcp", addr); err != nil {
+			return errors.New("invalid ACM_LISTEN address")
+		}
+		var coaches, admins int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE role='coach'),count(*) FILTER(WHERE role='admin')
+              FROM member WHERE archived_at IS NULL AND password_hash IS NOT NULL`).Scan(&coaches, &admins); err != nil {
+			return err
+		}
+		if coaches == 0 {
+			return errors.New("no active coach with a password, use create-user -role coach")
+		}
+		if admins == 0 {
+			slog.Warn("no active administrator, use create-user -role admin to manage staff")
+		}
+		slog.Info("installation ready", "version", version, "frontend", !apiOnly, "secure_cookie", secure, "contest_interval", contestInterval, "account_interval", interval)
+		return nil
+	}
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); jobs.Run(workerCtx, interval) }()
@@ -174,7 +211,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry)
 	srv := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
-	slog.Info("serving", "address", addr)
+	slog.Info("serving", "address", addr, "version", version)
 	select {
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
