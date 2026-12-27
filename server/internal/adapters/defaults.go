@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"acmmanager/server/internal/adapters/codeforces"
+	"acmmanager/server/internal/adapters/nowcoder"
 	"acmmanager/server/internal/platform"
 )
 
@@ -15,14 +16,22 @@ func Defaults() []platform.Adapter {
 }
 
 type Config struct {
-	Codeforces bool
+	Codeforces                          bool
+	Nowcoder                            bool
+	NowcoderSchool, NowcoderSessionFile string
 }
 
 func Modules(config Config) []platform.Adapter {
+	nc := platform.Adapter{Code: "nowcoder", Name: "牛客", NormalizeAccount: uid,
+		ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}}
+	if config.Nowcoder {
+		client := nowcoder.New(config.NowcoderSchool, config.NowcoderSessionFile)
+		nc.FetchStandings = client.Standings
+		nc.DescribeContest = client.Describe
+	}
 	return []platform.Adapter{
 		codeforces.Adapter(config.Codeforces),
-		{Code: "nowcoder", Name: "牛客", NormalizeAccount: uid,
-			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}},
+		nc,
 		{Code: "vjudge", Name: "VJudge", NormalizeAccount: rosterName,
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells}},
 		// Standard individual scoreboard CSV, independent of paid team exports.

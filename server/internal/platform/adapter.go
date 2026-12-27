@@ -21,7 +21,9 @@ type Adapter struct {
 	NormalizeAccount func(string) (string, error)
 	FetchSubmissions func(ctx context.Context, account, cursor string) (SubmissionPage, error)
 	FetchStandings   func(ctx context.Context, contest string) (Standings, error)
-	ImportKinds      []ImportKind
+	// Optional cheaper metadata query. No contestant data is sent to the UI.
+	DescribeContest func(ctx context.Context, contest string) (Standings, error)
+	ImportKinds     []ImportKind
 }
 
 // Cursor values are private to the adapter. The worker advances the durable
@@ -52,6 +54,8 @@ type Standings struct {
 	Notice, Title, Ruleset string
 	StartsAt, EndsAt       time.Time
 	Problems               []ContestProblem
+	Limited                bool
+	RankCount              *int
 }
 
 type ContestProblem struct {

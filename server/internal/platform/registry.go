@@ -135,6 +135,32 @@ func (r *Registry) Standings(ctx context.Context, code, contest string) (Standin
 	})
 }
 
+func (r *Registry) ContestInfo(ctx context.Context, code, contest string) (Standings, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return Standings{}, err
+	}
+	if a.FetchStandings == nil {
+		return Standings{}, ErrUnsupported
+	}
+	get := a.DescribeContest
+	if get == nil {
+		get = a.FetchStandings
+	}
+	board, err := fetch(ctx, code, "contest_info", func() (Standings, error) {
+		return get(ctx, contest)
+	})
+	if err != nil {
+		return Standings{}, err
+	}
+	if board.Final && !board.Limited && board.RankCount == nil && board.Entries != nil {
+		n := len(board.Entries)
+		board.RankCount = &n
+	}
+	board.Entries = nil
+	return board, nil
+}
+
 // Keep calls synchronous. Each client must pass ctx to its network operations.
 // A late response must not advance the checkpoint of a cancelled job.
 func fetch[T any](ctx context.Context, code, operation string, call func() (T, error)) (T, error) {

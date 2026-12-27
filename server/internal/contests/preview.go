@@ -124,6 +124,9 @@ func (t *target) fromStandings(board platform.Standings) (sourceData, error) {
 		}
 	}
 	if len(d.Rows) == 0 {
+		if board.Limited {
+			return d, invalid("平台仅返回部分榜单，在可见范围内没有匹配的已核验账号。请核对访问范围或补录终榜，不能据此判定缺席")
+		}
 		return d, invalid("没有匹配的个人成绩，请核对参赛名单和已核验的平台账号")
 	}
 	return d, nil
