@@ -97,6 +97,7 @@ async function save() {
   <div class="page-head">
     <RouterLink to="/contests" class="text-button"><ArrowLeft />返回训练赛</RouterLink>
     <div class="actions" v-if="editable && data && !loading && !error">
+      <RouterLink v-if="c?.phase === 'final' && data.problems.length" class="button" :to="{path:'/training',query:{upsolve:id}}">布置补题</RouterLink>
       <button class="button" :disabled="sync.busy.value" @click="mode = 'attendance'"><ClipboardCheck />点名</button>
       <button class="button" :disabled="sync.busy.value" @click="settings"><Settings2 />比赛状态</button>
       <button v-if="data.platform && importKinds.length && ended" class="button" :disabled="sync.busy.value" @click="mode = 'import'"><FileUp />导入成绩</button>
@@ -134,7 +135,10 @@ async function save() {
 
     <ContestResults v-if="isCoach" :detail="data" :members="data.members" />
     <section class="card" v-else>
-      <div class="card-head"><h2>个人赛果</h2></div>
+      <div class="card-head">
+        <h2>个人赛果</h2>
+        <RouterLink v-if="c.phase === 'final'" :to="{path:'/training',query:{record:id}}" class="text-button">写训练小结</RouterLink>
+      </div>
       <div v-if="c.phase === 'final'" class="pad-bottom">
         <p class="notice warn" v-if="!c.myResult">尚未匹配到你的成绩，请联系教练核对账号和榜单。</p>
         <ResultFacts :detail="data" :result="c.myResult ?? undefined" />
