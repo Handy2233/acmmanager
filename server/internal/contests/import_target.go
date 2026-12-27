@@ -15,17 +15,23 @@ import (
 // Locked targets are re-read at confirmation. Changes to results, referenced
 // accounts, roster membership or the contest invalidate the pending preview.
 type target struct {
-	Platform       string
-	ContestID      int64
-	ContestVersion string
-	Verified       bool
-	Roster         map[string]int64 // member code -> ID
-	Accounts       map[string]binding
-	Bound          map[int64]bool
-	Problems       map[string]int64
-	Results        map[string]resultValue
-	Cells          map[string]cellValue
-	Tasks          map[string]taskState
+	Platform        string
+	ContestID       int64
+	ContestVersion  string
+	DurationSeconds int64
+	Verified        bool
+	Roster          map[string]int64 // member code -> ID
+	Accounts        map[string]binding
+	Bound           map[int64]bool
+	Problems        map[string]int64
+	ExternalRefs    map[string][]externalRef
+	Results         map[string]resultValue
+	Cells           map[string]cellValue
+	Tasks           map[string]taskState
+}
+
+type externalRef struct {
+	Label, Platform, Key string
 }
 
 type binding struct {
@@ -81,10 +87,11 @@ func loadTarget(ctx context.Context, tx pgx.Tx, platformCode, scope string, d so
 	id, _ := httpx.ParseID(scope)
 	var phase string
 	var ended bool
-	err := tx.QueryRow(ctx, `SELECT id,platform,phase,problem_list_verified,xmin::text,ends_at<=now()
+	err := tx.QueryRow(ctx, `SELECT id,platform,phase,problem_list_verified,xmin::text,ends_at<=now(),
+               ceil(extract(epoch FROM ends_at-starts_at))::bigint
         FROM contest WHERE format='solo' AND
         (($1::bigint>0 AND id=$1) OR ($1=0 AND event_key=$2)) FOR UPDATE`, id, scope).
-		Scan(&t.ContestID, &t.Platform, &phase, &t.Verified, &t.ContestVersion, &ended)
+		Scan(&t.ContestID, &t.Platform, &phase, &t.Verified, &t.ContestVersion, &ended, &t.DurationSeconds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, missing()
 	}
@@ -171,6 +178,19 @@ func (t *target) loadBoard(ctx context.Context, tx pgx.Tx) error {
 	t.Problems = map[string]int64{}
 	for _, p := range labels {
 		t.Problems[p.Label] = p.ID
+	}
+	// Keep all confirmed aliases in deterministic order. The same data is
+	// included in the ETag and re-read before a pending preview can commit.
+	refs, err := rowsOf[externalRef](ctx, tx, `SELECT cp.label,pr.platform,pr.external_key
+        FROM contest_problem cp JOIN problem_ref pr ON pr.problem_id=cp.problem_id
+        WHERE cp.contest_id=$1 AND pr.platform<>'local'
+        ORDER BY cp.label,pr.platform,pr.external_key FOR SHARE OF pr`, t.ContestID)
+	if err != nil {
+		return err
+	}
+	t.ExternalRefs = map[string][]externalRef{}
+	for _, ref := range refs {
+		t.ExternalRefs[ref.Label] = append(t.ExternalRefs[ref.Label], ref)
 	}
 	results, err := rowsOf[resultValue](ctx, tx, `SELECT entry_key,member_id,rank_no,solved,score::float8,penalty_minutes,batch_id FROM result WHERE contest_id=$1 FOR UPDATE`, t.ContestID)
 	if err != nil {

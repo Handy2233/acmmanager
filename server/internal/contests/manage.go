@@ -236,11 +236,21 @@ func (s *service) patch(w http.ResponseWriter, r *http.Request) {
 		if phase == "final" && (!ended || !hasResults) {
 			return conflict("比赛结束并导入成绩后才能确认终榜")
 		}
+		if phase == "final" {
+			if err := validateTotals(ctx, tx, id, nextVerified); err != nil {
+				return err
+			}
+		}
 		if phase == "scheduled" && original != "scheduled" && (hasResults || ended) {
 			return conflict("已有成绩或已结束的比赛无法回到待赛状态")
 		}
 		if _, err = tx.Exec(ctx, "UPDATE contest SET phase=$2,problem_list_verified=$3 WHERE id=$1", id, phase, nextVerified); err != nil {
 			return err
+		}
+		if original == "final" && phase == "provisional" {
+			if err := reopenUpsolves(ctx, tx, id, httpx.Actor(r).ID); err != nil {
+				return err
+			}
 		}
 		return httpx.Audit(ctx, tx, httpx.Actor(r).ID, "contest.update", "contest:"+idString(id), map[string]any{
 			"previousPhase": original, "phase": phase, "previousVerified": verified, "verified": nextVerified})
@@ -250,6 +260,50 @@ func (s *service) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replyID(w, 200, id)
+}
+
+// The known solved cells set a lower bound. Only a verified full paper can
+// set an upper bound. Missing cells must never be interpreted as failed ones.
+func validateTotals(ctx context.Context, tx pgx.Tx, contestID int64, verified bool) error {
+	var key string
+	err := tx.QueryRow(ctx, `WITH counts AS (
+	    SELECT r.entry_key,r.solved,
+	      count(*) FILTER (WHERE rc.outcome='solved') AS known_solved,
+	      count(*) FILTER (WHERE rc.outcome IN ('attempted','untried')) AS known_failed
+	    FROM result r LEFT JOIN result_cell rc USING(contest_id,entry_key)
+	    WHERE r.contest_id=$1 AND r.solved IS NOT NULL
+	    GROUP BY r.entry_key,r.solved
+	  ) SELECT entry_key FROM counts
+	  WHERE known_solved>solved OR ($2 AND
+	   solved+known_failed>(SELECT count(*) FROM contest_problem WHERE contest_id=$1))
+	  ORDER BY entry_key LIMIT 1`, contestID, verified).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return conflict("参赛标识 " + key + " 的通过数与题单或逐题结果不符。请在待定榜状态下核对总榜和逐题成绩")
+}
+
+// A withdrawn board invalidates the premise for its upsolve decisions.
+// Preserve evidence in the audit trail and the original claim on the task.
+func reopenUpsolves(ctx context.Context, tx pgx.Tx, contestID, actorID int64) error {
+	_, err := tx.Exec(ctx, `WITH prior AS (
+	       SELECT id,decision,evidence FROM task
+	       WHERE contest_id=$1 AND kind='upsolve' AND decision NOT IN ('unknown','excused')
+	       ORDER BY id FOR UPDATE
+	    ), reset AS (
+	       UPDATE task t SET decision='unknown', evidence=jsonb_build_object(
+	          'text','终榜已撤回，重新定榜后请复核','reviewerId',$2::bigint::text)
+	       FROM prior p WHERE p.id=t.id
+	       RETURNING t.id,p.decision,p.evidence
+	    )
+	    INSERT INTO audit_event(actor_id,action,object_key,detail)
+	    SELECT $2,'task.recheck','task:'||id,jsonb_build_object('contestId',$1::bigint::text,
+	        'previousDecision',decision,'previousEvidence',evidence,'reason','board_withdrawn')
+	    FROM reset`, contestID, actorID)
+	return err
 }
 
 func (s *service) updateAttendance(w http.ResponseWriter, r *http.Request) {

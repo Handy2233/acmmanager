@@ -189,7 +189,10 @@ func (r row) entry(event eventInfo, labels map[int64]string) (platform.Entry, er
 		case raw.Accepted != nil && *raw.Accepted:
 			result.Outcome = "solved"
 			solved++
-			if raw.AcceptedTime >= event.StartTime && raw.AcceptedTime < event.EndTime {
+			if raw.AcceptedTime > 0 {
+				if raw.AcceptedTime < event.StartTime || raw.AcceptedTime >= event.EndTime {
+					return empty, invalid
+				}
 				seconds := int((raw.AcceptedTime - event.StartTime) / 1000)
 				result.FirstACSeconds = &seconds
 			}

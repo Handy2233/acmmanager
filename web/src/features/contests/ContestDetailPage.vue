@@ -200,7 +200,7 @@ async function save() {
         <p class="hint" v-if="!ended || !c.resultCount">结束并导入成绩后可以确认终榜。</p>
         <p class="notice warn" v-if="nextPhase === 'cancelled'">取消后本场比赛将退出考核且无法恢复。请先确认场次。</p>
         <p class="notice warn" v-else-if="nextPhase === 'final'">请确认榜单已解封、终测已完成，并逐项核对队员和成绩。确认后队员可查看自己的赛果。</p>
-        <p class="notice warn" v-else-if="c.phase === 'final'">改回待定榜后，队员将暂时无法查看成绩。</p>
+        <p class="notice warn" v-else-if="c.phase === 'final'">撤回后队员暂时无法查看成绩。已核定的补题将退回待核，重新定榜后需复核。豁免和原始凭证会保留。</p>
         <label class="row" v-if="data.problems.length && nextPhase !== 'cancelled'">
           <input type="checkbox" v-model="verified">
           已核对全部题号及映射，可用于专题统计

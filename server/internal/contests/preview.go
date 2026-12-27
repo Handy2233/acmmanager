@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/platform"
+	"acmmanager/server/internal/problem"
 )
 
 func (s *service) preview(w http.ResponseWriter, r *http.Request) {
@@ -72,12 +74,19 @@ func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID 
 		if err != nil {
 			return err
 		}
-		d, err = t.fromStandings(board)
+		conflicts := t.problemConflicts(board.Problems)
+		d, err = t.fromStandings(board, conflicts)
 		if err != nil {
 			return err
 		}
 		result, err = stage(ctx, tx, actorID, "api", d, t)
 		result.Notice = board.Notice
+		if len(conflicts) > 0 {
+			result.Notice += "场内题号 " + strings.Join(slices.Sorted(maps.Keys(conflicts)), "、") +
+				" 的外站题号与本地映射不符，已跳过这些题的逐题成绩。请核对题单后再定榜。"
+		} else if len(t.Problems) == 0 {
+			result.Notice += "本场未配置题单，仅核对个人总榜。"
+		}
 		return err
 	})
 	if err != nil {
@@ -86,7 +95,27 @@ func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID 
 	return result, nil
 }
 
-func (t *target) fromStandings(board platform.Standings) (sourceData, error) {
+// A label alone is meaningful for a locally defined problem. When the team
+// assigned external problem IDs, match the provider and one of its aliases.
+func (t *target) problemConflicts(problems []platform.ContestProblem) map[string]bool {
+	conflicts := make(map[string]bool)
+	for _, p := range problems {
+		label := strings.ToUpper(strings.TrimSpace(p.Label))
+		refs := t.ExternalRefs[label]
+		key := problem.NormalizeKey(t.Platform, p.ExternalKey)
+		if len(refs) == 0 || key == "" {
+			continue
+		}
+		if !slices.ContainsFunc(refs, func(ref externalRef) bool {
+			return ref.Platform == t.Platform && problem.NormalizeKey(ref.Platform, ref.Key) == key
+		}) {
+			conflicts[label] = true
+		}
+	}
+	return conflicts
+}
+
+func (t *target) fromStandings(board platform.Standings, conflicts map[string]bool) (sourceData, error) {
 	d := sourceData{Kind: "results", ContestID: t.ContestID}
 	codes := make(map[int64]string)
 	for code, id := range t.Roster {
@@ -110,7 +139,7 @@ func (t *target) fromStandings(board platform.Standings) (sourceData, error) {
 		d.Rows = append(d.Rows, PreviewRow{Row: len(d.Rows) + 2, Values: item.values(code)})
 		for _, c := range entry.Cells {
 			label := strings.ToUpper(strings.TrimSpace(c.Label))
-			if _, ok := t.Problems[label]; !ok {
+			if _, ok := t.Problems[label]; !ok || conflicts[label] {
 				continue
 			}
 			cell := cellValue{

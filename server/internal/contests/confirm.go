@@ -100,6 +100,19 @@ func (s *service) commitBatch(ctx context.Context, tx pgx.Tx, id, actorID int64,
 	if err = p.apply(ctx, tx, t, id, actorID); err != nil {
 		return err
 	}
+	// Drafts may be edited in multiple batches. A correction on an already
+	// published board must remain consistent or roll back with its audit.
+	if t.ContestID != 0 && (len(p.results) > 0 || len(p.cells) > 0) {
+		var published bool
+		if err = tx.QueryRow(ctx, "SELECT phase='final' FROM contest WHERE id=$1", t.ContestID).Scan(&published); err != nil {
+			return err
+		}
+		if published {
+			if err = validateTotals(ctx, tx, t.ContestID, t.Verified); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err = tx.Exec(ctx, `UPDATE source_batch SET phase='committed', committed_at=now(), staged=NULL WHERE id=$1`, id); err != nil {
 		return err
 	}

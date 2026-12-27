@@ -241,6 +241,9 @@ func (p *plan) checkCells(t *target, rows []PreviewRow, pending map[string]int64
 		if item.Outcome != "solved" && item.FirstACSeconds != nil {
 			p.issue(row, "first_ac_seconds", "仅通过的题目可以填写首次通过时间")
 		}
+		if item.FirstACSeconds != nil && int64(*item.FirstACSeconds) >= t.DurationSeconds {
+			p.issue(row, "first_ac_seconds", "赛内通过时间须早于比赛结束，未知时请留空")
+		}
 		var before []string
 		if prior, ok := t.Cells[k]; ok {
 			before = prior.values()
