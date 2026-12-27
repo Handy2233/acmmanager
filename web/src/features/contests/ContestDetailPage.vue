@@ -12,6 +12,8 @@ import Feedback from '../../components/Feedback.vue'
 import Dialog from '../../components/Dialog.vue'
 import PlatformBadge from '../../components/PlatformBadge.vue'
 import ImportDialog from '../../components/ImportDialog.vue'
+import AppealButton from '../reports/AppealButton.vue'
+import type { AppealKind } from '../reports/types'
 import { kinds, phases, displayPhase, rulesets, statuses, type ContestDetail } from './types'
 import ContestResults from './ContestResults.vue'
 import AttendanceDialog from './AttendanceDialog.vue'
@@ -31,6 +33,12 @@ const c = computed(() => data.value?.contest)
 const editable = computed(() => isCoach.value && c.value?.phase !== 'cancelled')
 const importKinds = computed(() => data.value?.platform?.importKinds.filter(k => k === 'results' || (k === 'cells' && data.value?.problems.length && data.value?.results.length)) ?? [])
 const ended = computed(() => c.value && Date.parse(c.value.endsAt) <= Date.now())
+const appeals = computed(() => {
+  const choices: Array<{kind:AppealKind; id:string; name:string}> = []
+  if (c.value?.phase === 'final') choices.push({kind:'result', id, name:c.value.title})
+  if (c.value?.myAttendance && c.value.phase !== 'cancelled' && ended.value) choices.push({kind:'contest', id, name:c.value.title})
+  return choices
+})
 const canSync = computed(() => data.value?.platform?.syncStandings && c.value?.kind !== 'virtual' && ended.value && !!c.value?.externalKey)
 const mode = ref<'attendance' | 'import' | 'phase'>()
 const remote = ref<ImportPreview>()
@@ -126,6 +134,7 @@ async function save() {
       <p class="hint" v-if="c.platform === 'nowcoder' && c.kind !== 'virtual'">按赛时总榜计算，正式参赛和打星成绩均计入，不含赛后练习。</p>
       <p class="hint" v-else-if="c.platform === 'codeforces' && c.kind !== 'virtual'">按官方公开榜计算，不含赛后练习。</p>
       <p v-if="sync.error.value" class="notice error" role="alert">{{ sync.error.value }}</p>
+      <AppealButton v-if="appeals.length" :targets="appeals" />
       <p v-if="sync.paused.value" class="notice">{{ sync.message.value }}</p>
       <p v-if="editable && c.phase !== 'final'" class="notice">
         {{ !ended ? '比赛结束后核对并发布终榜。' : !data.results.length ? '导入或同步成绩后，在比赛状态中确认终榜。' : '已有 ' + data.results.length + ' 条成绩。请核对后，在比赛状态中确认终榜。' }}

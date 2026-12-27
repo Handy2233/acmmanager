@@ -172,14 +172,14 @@ footer { justify-content: space-between; padding: 21px 1px 28px; font-size: 12px
   .tools { gap: 11px }
   .profile-trigger strong { max-width: 65px }
 }
-@media (max-width: 985px) {
+@media (max-width: 1030px) {
   .bar { min-height: 0; flex-wrap: wrap; gap: 0; justify-content: space-between; padding-top: 13px }
   .brand { font-size: 18px }
   .brand img { width: 30px; height: 30px }
-  nav { width: 100%; order: 3; gap: 25px; height: 46px; margin-top: 5px; scrollbar-width: none }
+  nav { width: 100%; order: 3; gap: 16px; height: 46px; margin-top: 5px; scrollbar-width: none }
   .profile-trigger strong { max-width: 100px }
 }
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .brand { gap: 7px; font-size: 16px; letter-spacing: -.45px }
   .tools { gap: 6px }
   .profile-trigger strong, .separator { display: none }

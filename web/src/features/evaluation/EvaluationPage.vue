@@ -11,6 +11,8 @@ import RangeControls from './RangeControls.vue'
 import GrowthDetails from './GrowthDetails.vue'
 import AssessmentDetails from './AssessmentDetails.vue'
 import TopicTable from './TopicTable.vue'
+import PublishButton from '../reports/PublishButton.vue'
+import AppealButton from '../reports/AppealButton.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -103,6 +105,14 @@ const rows = computed(() => (team.data.value?.members ?? []).filter(r =>
     <template v-else>
       <Feedback v-if="individual.loading.value || individual.error.value" :loading="individual.loading.value" :error="individual.error.value" @retry="individual.reload" />
       <template v-else-if="individual.data.value">
+        <div class="row between">
+          <span class="hint">{{ personName(member) }}</span>
+          <PublishButton v-if="isCoach"
+            :target="{ purpose:selectedTab,memberId:member,...period }" :name="personName(member)"
+            :disabled="selectedTab==='assessment' && !!individual.data.value.assessment.pending.length" />
+          <AppealButton v-else-if="selectedTab==='assessment'" :period="period" label="申请更正考核记录" />
+        </div>
+        <p v-if="isCoach && selectedTab==='assessment' && individual.data.value.assessment.pending.length" class="notice warn">请先处理待核记录，再发布考核报告。</p>
         <GrowthDetails v-if="selectedTab === 'growth'" :growth="individual.data.value.growth" />
         <AssessmentDetails v-else :assessment="individual.data.value.assessment" />
       </template>

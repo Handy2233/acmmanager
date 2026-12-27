@@ -4,6 +4,7 @@ import { isCoach, post, put } from '../../api/client'
 import { timestamp } from '../../shared/format'
 import { notify, useAction } from '../../shared/state'
 import Dialog from '../../components/Dialog.vue'
+import AppealButton from '../reports/AppealButton.vue'
 import { decisions, taskKinds, taskLabel, taskStyle, type Task } from './types'
 
 const props = defineProps<{ task: Task; member: string; source: string; contest?: string; cancelled: boolean }>()
@@ -67,6 +68,7 @@ function save() {
         <textarea rows="4" v-model="claim" required maxlength="1000" placeholder="填写完成情况、思路及可复核的凭证"></textarea>
       </label>
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <AppealButton :targets="[{kind:'task',id:task.id,name:task.name}]" label="申请更正任务" />
       <div class="actions form-actions">
         <button type="button" class="button" :disabled="busy" @click="emit('close')">关闭</button>
         <button type="button" class="button" v-if="!isCoach && !cancelled && opened" :disabled="busy" @click="emit('record')">写小结</button>
