@@ -22,6 +22,7 @@ export const router = createRouter({
     { path: '/reports/:id(\\d+)', component: () => import('./features/reports/ReportDetailsPage.vue'), meta: { roles: ['coach', 'member'] } },
     { path: '/members', component: () => import('./features/members/MembersPage.vue'), meta: { roles: ['coach', 'admin'], title: '成员管理' } },
     { path: '/accounts', component: () => import('./features/accounts/AccountsPage.vue'), meta: { roles: ['coach', 'member'], title: '平台账号' } },
+    { path: '/operations', component: () => import('./features/operations/SyncStatusPage.vue'), meta: { roles: ['coach','admin'], title: '采集状态' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: () => ({ top: 0 }),

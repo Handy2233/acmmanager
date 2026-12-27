@@ -34,6 +34,8 @@ services:
       DATABASE_URL: "postgres://acm_app@postgres:5432/${ACM_DB_NAME:-acm_manager}?sslmode=disable"
       PGPASSWORD: "${ACM_DB_PASSWORD:?Set ACM_DB_PASSWORD in .env}"
       ACM_SECURE_COOKIE: "${ACM_SECURE_COOKIE:-true}"
+      ACM_TEAM_NAME: "${ACM_TEAM_NAME:-}"
+      ACM_COOKIE_NAME: "${ACM_COOKIE_NAME:-acm_session}"
       ACM_CODEFORCES: "${ACM_CODEFORCES:-true}"
       ACM_SYNC_INTERVAL: "${ACM_SYNC_INTERVAL:-30m}"
       ACM_CONTEST_INTERVAL: "${ACM_CONTEST_INTERVAL:-30m}"

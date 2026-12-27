@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Link2, Plus, Search } from '@lucide/vue'
+import { Activity, Link2, Plus, Search } from '@lucide/vue'
 import { get, isCoach, post, remove, user } from '../../api/client'
 import type { Account, Platform, Resource } from '../../api/types'
 import { notify, useAction, useResource } from '../../shared/state'
@@ -79,7 +79,10 @@ function save() {
 <template>
   <div class="page-head">
     <h1>平台账号</h1>
-    <button v-if="options.length && people.length" class="button main" @click="open('bind')"><Plus />绑定账号</button>
+    <div class="row">
+      <RouterLink v-if="isCoach" class="button" to="/operations"><Activity />采集状态</RouterLink>
+      <button v-if="options.length && people.length" class="button main" @click="open('bind')"><Plus />绑定账号</button>
+    </div>
   </div>
   <div class="stack">
     <div class="card">

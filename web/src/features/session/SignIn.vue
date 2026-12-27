@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from '@lucide/vue'
 import { login, logout, user } from '../../api/client'
+import { teamName } from '../../shared/site'
 import { useAction } from '../../shared/state'
 import PasswordForm from './PasswordForm.vue'
 
@@ -28,7 +29,7 @@ function signIn() {
           <img src="/mark.svg" width="38" height="38" alt="">
           ACM Manager
         </div>
-        <p>校队训练与评估系统</p>
+        <p>{{ teamName || '校队训练与评估系统' }}</p>
         <svg class="graph" viewBox="0 0 436 320" fill="none" aria-hidden="true">
           <defs>
             <pattern id="dots" width="23" height="23" patternUnits="userSpaceOnUse">
@@ -97,6 +98,7 @@ function signIn() {
 .signin-hero { position: relative; overflow: hidden; background: linear-gradient(135deg,#0a3333,#0f5349); padding: 52px 42px; min-height: 478px }
 .signin-hero p { margin-top: 16px; color: #cce2dd; font-size: 15px; letter-spacing: 1.5px }
 .product-name { display: flex; align-items: center; gap: 12px; color: white; font-size: 26px; font-weight: 700; letter-spacing: -.85px }
+.signin-hero p { overflow-wrap: anywhere; position: relative; z-index: 1 }
 .graph { position: absolute; bottom: 0; left: 0; width: 100%; mask-image: linear-gradient(to bottom, transparent, black 23%) }
 .signin-form { padding: 54px 13%; margin: auto 0; min-width: 0 }
 h1 { font-size: 24px }

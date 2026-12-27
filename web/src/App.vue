@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ChevronDown, KeyRound, Link2, LogOut, Moon, Sun } from '@lucide/vue'
+import { Activity, ChevronDown, KeyRound, Link2, LogOut, Moon, Sun } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { homeFor } from './router'
 import { isAdmin, logout, restoreSession, user } from './api/client'
 import { firstLetter, roles } from './shared/format'
+import { teamName, version } from './shared/site'
 import { notification, useAction } from './shared/state'
 import SignIn from './features/session/SignIn.vue'
 import PasswordForm from './features/session/PasswordForm.vue'
@@ -76,6 +77,7 @@ watch(user, (next, previous) => {
 })
 const navigation = computed(() => router.getRoutes().filter(item => {
   if (!user.value || !item.meta.title || !item.meta.roles?.includes(user.value.role)) return false
+  if (item.path === '/operations') return isAdmin.value
   return item.path !== '/accounts' || user.value.role === 'coach'
 }))
 const allowed = computed(() => user.value && route.meta.roles?.includes(user.value.role))
@@ -84,7 +86,7 @@ watch([user, () => route.fullPath, ready], () => {
   changeOpen.value = false
   if (ready.value && user.value && !allowed.value) void router.replace(homeFor(user.value.role))
   const title = allowed.value && !user.value?.mustChangePassword ? route.meta.title : '登录'
-  document.title = `${title || '校队训练'} · ACM Manager`
+  document.title = `${title || '校队训练'} · ${teamName || 'ACM Manager'}`
 }, { immediate: true })
 </script>
 
@@ -119,6 +121,7 @@ watch([user, () => route.fullPath, ready], () => {
             <div v-if="menu" class="card profile-menu">
               <div class="identity"><strong>{{ user.displayName }}</strong><p class="hint">{{ roles[user.role] }} · {{ user.code }}</p></div>
               <RouterLink v-if="!isAdmin" to="/accounts" @click="menu = false"><Link2 />平台账号</RouterLink>
+              <RouterLink v-if="user.role === 'coach'" to="/operations" @click="menu = false"><Activity />采集状态</RouterLink>
               <button @click="menu = false; changeOpen = true"><KeyRound />修改密码</button>
               <button :disabled="busy" @click="leave"><LogOut />退出登录</button>
               <p v-if="error" class="notice error" role="alert">{{ error }}</p>
@@ -131,7 +134,7 @@ watch([user, () => route.fullPath, ready], () => {
       <RouterView :key="route.path" />
     </main>
     <footer class="container">
-      <span>ACM Manager · {{ roles[user.role] }}工作台</span>
+      <span>{{ teamName || 'ACM Manager' }} · {{ roles[user.role] }}工作台<span v-if="version"> · v{{ version }}</span></span>
       <span>时间均为北京时间</span>
     </footer>
     <Dialog v-if="changeOpen" title="修改密码" @close="changeOpen = false"><PasswordForm @close="changeOpen = false" /></Dialog>
@@ -165,7 +168,7 @@ nav a:focus-visible { outline-offset: -3px }
 .profile-menu .lucide { width: 17px }
 .identity { border-bottom: 1px solid var(--faint); padding: 13px; margin-bottom: 4px }
 .toast { background: #16372f; color: #f7fffd; padding: 12px 19px; border-radius: 10px; box-shadow: var(--shadow-float); position: fixed; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 9; width: max-content; max-width: calc(100% - 32px); text-align: center }
-footer { justify-content: space-between; padding: 21px 1px 28px; font-size: 12px; color: var(--muted) }
+footer { justify-content: space-between; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; padding: 21px 1px 28px; font-size: 12px; color: var(--muted) }
 @media (max-width: 1160px) {
   .bar { gap: 28px }
   nav { gap: 16px }
