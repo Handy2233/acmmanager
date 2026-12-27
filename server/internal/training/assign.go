@@ -143,8 +143,14 @@ func (in *assignment) resolveUpsolve(ctx context.Context, tx pgx.Tx, members []i
 
 	// A day-only log from the same date is not proof of a pre-contest solve.
 	var eligible int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM attendance a
-        WHERE a.contest_id=$1 AND a.member_id=ANY($2::bigint[]) AND NOT EXISTS (
+	err = tx.QueryRow(ctx, `WITH participants AS (
+            SELECT contest_id,member_id FROM attendance WHERE contest_id=$1
+            UNION
+            SELECT r.contest_id,r.member_id FROM result r
+            JOIN source_batch b ON b.id=r.batch_id AND b.phase='committed'
+            WHERE r.contest_id=$1 AND r.format='solo'
+        ) SELECT count(*) FROM participants a
+        WHERE a.member_id=ANY($2::bigint[]) AND NOT EXISTS (
             SELECT FROM result r JOIN result_cell rc USING(contest_id,entry_key)
             WHERE r.contest_id=a.contest_id AND r.member_id=a.member_id AND rc.label=$3 AND rc.outcome='solved'
         ) AND NOT EXISTS (
@@ -163,7 +169,7 @@ func (in *assignment) resolveUpsolve(ctx context.Context, tx pgx.Tx, members []i
 		return err
 	}
 	if eligible != len(members) {
-		return validation("请只勾选在本场名单中、赛前及赛内均未确认通过该题的队员")
+		return validation("请只选择有本场成绩或在应到名单内、且赛前及赛内均未确认通过该题的队员")
 	}
 	return nil
 }
