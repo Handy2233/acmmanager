@@ -21,6 +21,12 @@ type session struct {
 
 const maxSessionBytes = 8192
 
+// ValidSession validates the format offline before a credential rotation.
+func ValidSession(data []byte) bool {
+	_, err := parseCookies(data)
+	return err == nil
+}
+
 func parseCookies(data []byte) ([]*http.Cookie, error) {
 	if len(data) > maxSessionBytes {
 		return nil, expired

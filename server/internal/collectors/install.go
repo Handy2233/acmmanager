@@ -34,7 +34,7 @@ func (s *Service) Install(ctx context.Context, id int64, input io.Reader) error 
             FOR SHARE OF m,a FOR UPDATE OF g`, id).Scan(&code); err != nil {
 			return err
 		}
-		if !s.supports(code) {
+		if !s.registry.ValidSession(code, raw) {
 			return errIneligible
 		}
 		if err := collectorfile.Install(s.dir, code, id, bytes.NewReader(raw)); err != nil {

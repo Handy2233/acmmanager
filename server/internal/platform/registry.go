@@ -49,6 +49,9 @@ func New(enabled ...Adapter) (*Registry, error) {
 		if a.FetchStandingsAs != nil && (a.FetchStandings == nil || a.NormalizeAccount == nil) {
 			return nil, fmt.Errorf("%s needs public standings and account normalization to use authorized sources", a.Code)
 		}
+		if a.ValidSession != nil && a.FetchStandingsAs == nil {
+			return nil, fmt.Errorf("%s cannot validate sessions without authorized sources", a.Code)
+		}
 		if a.FetchSubmissions != nil && a.NormalizeAccount == nil {
 			return nil, fmt.Errorf("%s needs account binding to sync submissions", a.Code)
 		}
@@ -157,6 +160,20 @@ func (r *Registry) Standings(ctx context.Context, code, contest string) (Standin
 	return fetch(ctx, code, "standings", func() (Standings, error) {
 		return a.FetchStandings(ctx, contest)
 	})
+}
+
+// ValidSession only checks input syntax. Do not propagate parser errors,
+// which may contain portions of the operator's private input.
+func (r *Registry) ValidSession(code string, data []byte) bool {
+	a, err := r.lookup(code)
+	if err != nil || a.FetchStandingsAs == nil || len(data) == 0 {
+		return false
+	}
+	if a.ValidSession == nil {
+		return true
+	}
+	ok, err := invoke(code, "session_format", func() (bool, error) { return a.ValidSession(data), nil })
+	return ok && err == nil
 }
 
 func (r *Registry) StandingsAs(ctx context.Context, code, contest string, access Access) (Standings, error) {

@@ -27,6 +27,9 @@ type Adapter struct {
 	// Optional authenticated view. Access is scoped to a single request
 	// from a verified, consenting leader; never copy it into job payloads.
 	FetchStandingsAs func(ctx context.Context, contest string, access Access) (Standings, error)
+	// Optional, local-only format check before replacing an installed session.
+	// The remote reader must still verify the caller's actual identity.
+	ValidSession func([]byte) bool
 	// Optional cheaper metadata query. No contestant data is sent to the UI.
 	DescribeContest func(ctx context.Context, contest string) (Standings, error)
 	ImportKinds     []ImportKind

@@ -29,6 +29,7 @@ func Modules(config Config) []platform.Adapter {
 		nc.DiscoverContests = client.DiscoverContests
 		nc.FetchStandings = client.Standings
 		nc.FetchStandingsAs = client.StandingsAs
+		nc.ValidSession = nowcoder.ValidSession
 		nc.DescribeContest = client.Describe
 	}
 	return []platform.Adapter{
