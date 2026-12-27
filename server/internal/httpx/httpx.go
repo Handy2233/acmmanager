@@ -97,6 +97,12 @@ func errorType(err error) string {
 
 // Don't log query arguments, user data, or errors containing connection URLs.
 func Internal(w http.ResponseWriter, r *http.Request, err error) {
+	// A client navigating away or changing filters may abort a pending read.
+	// A cancelled downstream operation on a live request is still an error.
+	if errors.Is(err, context.Canceled) && r.Context().Err() == context.Canceled {
+		slog.Debug("client closed request", "requestId", RequestID(w), "route", r.Pattern)
+		return
+	}
 	slog.Error("request failed", "requestId", RequestID(w), "route", r.Pattern, "type", errorType(err))
 	Error(w, r, 500, "INTERNAL", "请求处理失败，请稍后再试")
 }
