@@ -7,6 +7,7 @@ import (
 
 	"acmmanager/server/internal/adapters/codeforces"
 	"acmmanager/server/internal/adapters/nowcoder"
+	"acmmanager/server/internal/adapters/ojhttp"
 	"acmmanager/server/internal/platform"
 )
 
@@ -29,7 +30,7 @@ func Modules(config Config) []platform.Adapter {
 		nc.DiscoverContests = client.DiscoverContests
 		nc.FetchStandings = client.Standings
 		nc.FetchStandingsAs = client.StandingsAs
-		nc.ValidSession = nowcoder.ValidSession
+		nc.ValidSession = ojhttp.ValidSession
 		nc.DescribeContest = client.Describe
 	}
 	return []platform.Adapter{

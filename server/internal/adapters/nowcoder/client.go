@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"acmmanager/server/internal/adapters/ojhttp"
 )
 
 type failure struct {
@@ -48,10 +50,12 @@ const baseURL = "https://ac.nowcoder.com"
 const pageSize = 50
 const maxPages = 40
 
+var siteBudget = ojhttp.NewLimiter(2 * time.Second)
+
 type Client struct {
 	http                *http.Client
 	school, sessionFile string
-	limit               *limiter
+	limit               *ojhttp.Limiter
 }
 
 // No client-supplied URLs, shared cookie jar or credentials in job payloads.
@@ -73,7 +77,7 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	for _, cookie := range auth.cookies {
 		req.AddCookie(cookie)
 	}
-	if err := c.limit.start(ctx, auth.recheck); err != nil {
+	if err := c.limit.Start(ctx, auth.recheck); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -89,7 +93,7 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusTooManyRequests {
-		c.limit.backoff(response.Header.Get("Retry-After"))
+		c.limit.Backoff(response.Header.Get("Retry-After"))
 		return nil, rateLimited
 	}
 	if response.StatusCode >= 500 {

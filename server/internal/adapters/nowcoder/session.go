@@ -1,13 +1,13 @@
 package nowcoder
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 
+	"acmmanager/server/internal/adapters/ojhttp"
 	"acmmanager/server/internal/platform"
 )
 
@@ -19,33 +19,6 @@ type session struct {
 	recheck     func(context.Context) error
 }
 
-const maxSessionBytes = 8192
-
-// ValidSession validates the format offline before a credential rotation.
-func ValidSession(data []byte) bool {
-	_, err := parseCookies(data)
-	return err == nil
-}
-
-func parseCookies(data []byte) ([]*http.Cookie, error) {
-	if len(data) > maxSessionBytes {
-		return nil, expired
-	}
-	// Accept one conventional file terminator, never embedded headers.
-	if bytes.HasSuffix(data, []byte("\n")) {
-		data = bytes.TrimSuffix(data, []byte("\n"))
-		data = bytes.TrimSuffix(data, []byte("\r"))
-	}
-	if bytes.ContainsAny(data, "\r\n") {
-		return nil, expired
-	}
-	cookies, err := http.ParseCookie(string(bytes.TrimSpace(data)))
-	if err != nil || len(cookies) == 0 {
-		return nil, expired
-	}
-	return cookies, nil
-}
-
 func (c *Client) session(access *platform.Access) (session, error) {
 	var auth session
 	if access != nil {
@@ -53,9 +26,9 @@ func (c *Client) session(access *platform.Access) (session, error) {
 		if err != nil || uid <= 0 || strconv.FormatInt(uid, 10) != access.ExternalKey {
 			return auth, mismatch
 		}
-		cookies, err := parseCookies(access.Session)
+		cookies, err := ojhttp.Cookies(access.Session)
 		if err != nil {
-			return auth, err
+			return auth, expired
 		}
 		return session{expectedUID: uid, cookies: cookies, recheck: access.Check}, nil
 	}
@@ -67,12 +40,12 @@ func (c *Client) session(access *platform.Access) (session, error) {
 		return auth, denied
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxSessionBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, ojhttp.MaxSessionBytes+1))
 	if err != nil {
 		return auth, denied
 	}
 	defer clear(data)
-	cookies, err := parseCookies(data)
+	cookies, err := ojhttp.Cookies(data)
 	if err != nil {
 		return auth, denied
 	}
