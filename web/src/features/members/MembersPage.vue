@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Link2, Plus, Search, Users } from '@lucide/vue'
+import { useRouter } from 'vue-router'
+import { FileUp, Link2, Plus, Search, Users } from '@lucide/vue'
 import { isAdmin, isCoach, get, post, patch, user } from '../../api/client'
 import type { Member, Role } from '../../api/types'
 import { notify, useResource, useAction } from '../../shared/state'
@@ -8,13 +9,24 @@ import { checkPassword, firstLetter, roles } from '../../shared/format'
 import { matchesMember } from '../../shared/members'
 import Dialog from '../../components/Dialog.vue'
 import Feedback from '../../components/Feedback.vue'
+import BatchEnrollment from './BatchEnrollment.vue'
 
+const router = useRouter()
+const enrolling = ref(false)
 const { data, error, loading, reload } = useResource(signal => get<Member[]>('/members', signal))
 const { busy, error: saveError, run } = useAction()
 const text = ref('')
 const archived = ref(false)
 const visible = computed(() => (data.value ?? []).filter(m => isAdmin.value || m.role === 'member'))
 const people = computed(() => visible.value.filter(m => m.archived === archived.value && matchesMember(m, text.value)))
+
+function enrolled(accounts: boolean) {
+  enrolling.value = false
+  archived.value = false
+  text.value = ''
+  if (accounts) void router.push('/accounts')
+  else void reload()
+}
 
 type Mode = 'create' | 'name' | 'password' | 'archive'
 const mode = ref<Mode>()
@@ -66,7 +78,10 @@ function save() {
 <template>
   <div class="page-head">
     <h1>{{ isAdmin ? '账号管理' : '队员名册' }}</h1>
-    <button class="button main" @click="open('create')"><Plus />{{ isAdmin ? '创建账号' : '添加队员' }}</button>
+    <div class="actions">
+      <button v-if="isCoach" class="button" @click="enrolling = true"><FileUp />批量入队</button>
+      <button class="button main" @click="open('create')"><Plus />{{ isAdmin ? '创建账号' : '添加队员' }}</button>
+    </div>
   </div>
   <section class="card">
     <div class="card-head">
@@ -114,6 +129,7 @@ function save() {
     </template>
   </section>
 
+  <BatchEnrollment v-if="enrolling && isCoach" @close="enrolling = false" @enrolled="enrolled" />
   <Dialog v-if="mode" :title="title" :caption="person && person.displayName + ' · ' + person.code" :busy="busy" @close="close">
     <form class="flow" @submit.prevent="save">
       <label v-if="mode === 'create'" class="field">
@@ -158,5 +174,8 @@ td .actions { gap: 16px }
 @media (max-width:560px) {
   .search { width: 100% }
   td .actions { gap: 12px }
+}
+@media (max-width:350px) {
+  .page-head .button svg { display: none }
 }
 </style>
