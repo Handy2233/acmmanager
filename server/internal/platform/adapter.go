@@ -24,6 +24,9 @@ type Adapter struct {
 	// only public event metadata, never standings or account information.
 	DiscoverContests func(ctx context.Context, from, until time.Time) ([]ScheduledContest, error)
 	FetchStandings   func(ctx context.Context, contest string) (Standings, error)
+	// Optional authenticated view. Access is scoped to a single request
+	// from a verified, consenting leader; never copy it into job payloads.
+	FetchStandingsAs func(ctx context.Context, contest string, access Access) (Standings, error)
 	// Optional cheaper metadata query. No contestant data is sent to the UI.
 	DescribeContest func(ctx context.Context, contest string) (Standings, error)
 	ImportKinds     []ImportKind
@@ -54,9 +57,22 @@ type ScheduledContest struct {
 	StartsAt, EndsAt                    time.Time
 }
 
+// Access never crosses the HTTP API or persistence boundary. The adapter
+// must check the returned viewer's identity against ExternalKey.
+type Access struct {
+	ExternalKey string `json:"-"`
+	Session     []byte `json:"-"`
+}
+
+func (Access) String() string   { return "[redacted]" }
+func (Access) GoString() string { return "[redacted]" }
+
 type Standings struct {
-	Final   bool
-	Entries []Entry
+	// UpdatedAt is an authoritative provider-side snapshot version. Leave
+	// it zero when the provider exposes no such clock.
+	UpdatedAt time.Time
+	Final     bool
+	Entries   []Entry
 	// Optional contest metadata for building a training event. Notice records
 	// scope limits separately from verdict finality.
 	Notice, Title, Ruleset string

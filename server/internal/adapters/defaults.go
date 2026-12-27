@@ -28,6 +28,7 @@ func Modules(config Config) []platform.Adapter {
 		client := nowcoder.New(config.NowcoderSchool, config.NowcoderSessionFile)
 		nc.DiscoverContests = client.DiscoverContests
 		nc.FetchStandings = client.Standings
+		nc.FetchStandingsAs = client.StandingsAs
 		nc.DescribeContest = client.Describe
 	}
 	return []platform.Adapter{
