@@ -68,11 +68,11 @@ const syncReportSQL = `WITH accounts AS (
            count(*) FILTER (WHERE a.verified_at IS NOT NULL) AS verified,
            count(*) FILTER (WHERE a.verified_at IS NULL) AS pending,
            count(*) FILTER (WHERE a.verified_at IS NOT NULL AND
-               a.covered_from IS NOT NULL AND a.covered_until IS NOT NULL) AS covered,
+               (p.observed_at IS NOT NULL OR (a.covered_from IS NOT NULL AND a.covered_until IS NOT NULL))) AS covered,
            count(*) FILTER (WHERE a.verified_at IS NOT NULL AND
-               coalesce(a.covered_until,a.verified_at)<$2::timestamptz-$3::float8*interval '1 second') AS delayed,
-           max(a.covered_until) FILTER (WHERE a.verified_at IS NOT NULL) AS success
-    FROM oj_account a JOIN member m ON m.id=a.member_id
+               coalesce(p.observed_at,a.covered_until,a.verified_at)<$2::timestamptz-$3::float8*interval '1 second') AS delayed,
+           max(coalesce(p.observed_at,a.covered_until)) FILTER (WHERE a.verified_at IS NOT NULL) AS success
+    FROM oj_account a JOIN member m ON m.id=a.member_id LEFT JOIN account_practice p ON p.account_id=a.id
     WHERE a.disabled_at IS NULL AND m.role='member' AND m.archived_at IS NULL
     GROUP BY a.platform
 ), boards AS (
@@ -137,10 +137,10 @@ func (s *Service) syncReport(ctx context.Context) (syncReport, error) {
 		}
 		mod := modules[item.Platform]
 		item.Name = mod.Name
-		item.CanSyncAccounts = mod.SyncSubmissions
+		item.CanSyncAccounts = mod.SyncSubmissions || mod.SyncPractice
 		item.CanDiscover = mod.DiscoverContests
 		item.CanSyncStandings = mod.SyncStandings
-		if mod.SyncSubmissions && s.accountInterval > 0 {
+		if item.CanSyncAccounts && s.accountInterval > 0 {
 			item.AccountIntervalSeconds = int64(s.accountInterval / time.Second)
 		} else {
 			item.DelayedAccounts = 0
@@ -155,6 +155,9 @@ func (s *Service) syncReport(ctx context.Context) (syncReport, error) {
 		case accountFailure != nil && (contestFailure == nil || accountFailure.After(*contestFailure)):
 			item.LastFailureAt = accountFailure
 			item.LastFailure = "个人提交同步失败"
+			if mod.SyncPractice {
+				item.LastFailure = "个人练习汇总同步失败"
+			}
 		case contestFailure != nil:
 			item.LastFailureAt = contestFailure
 			item.LastFailure = "手动同步榜单失败"

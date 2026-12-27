@@ -22,6 +22,9 @@ func (s *Service) syncAccount(ctx context.Context, j job) error {
 	if src.platform != j.target.Platform || src.owner != j.target.MemberID {
 		return errBinding
 	}
+	if s.registry.HasPractice(src.platform) {
+		return s.syncPractice(ctx, j, src)
+	}
 	// Do not claim coverage for submissions arriving while the job paginates.
 	started := time.Now().UTC()
 	cursor := src.checkpoint

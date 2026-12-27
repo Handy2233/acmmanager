@@ -1600,6 +1600,7 @@ components:
         verified: { type: boolean }
         coveredFrom: { type: string, format: date-time, nullable: true }
         coveredUntil: { type: string, format: date-time, nullable: true }
+        profileAt: { type: string, format: date-time, nullable: true, description: 练习汇总的最后成功获取时间，独立于提交覆盖区间 }
     Job:
       type: object
       required: [status, attempts]
