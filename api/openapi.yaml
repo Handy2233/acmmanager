@@ -340,8 +340,8 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Platform' }
               example:
-                - { code: nowcoder, name: 牛客, bindAccount: true, syncSubmissions: false, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
-                - { code: luogu, name: 洛谷, bindAccount: true, syncSubmissions: false, discoverContests: false, syncStandings: false, collectorStandings: false, importKinds: [results] }
+                - { code: nowcoder, name: 牛客, bindAccount: true, syncSubmissions: false, syncPractice: false, collectorPractice: false, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
+                - { code: luogu, name: 洛谷, bindAccount: true, syncSubmissions: false, syncPractice: true, collectorPractice: true, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
         default: { $ref: '#/components/responses/Failure' }
   /platforms/{platform}/contests/{externalKey}:
     get:
@@ -1574,12 +1574,14 @@ components:
       enum: [results, cells, tasks]
     Platform:
       type: object
-      required: [code, name, bindAccount, syncSubmissions, discoverContests, syncStandings, collectorStandings, importKinds]
+      required: [code, name, bindAccount, syncSubmissions, syncPractice, collectorPractice, discoverContests, syncStandings, collectorStandings, importKinds]
       properties:
         code: { $ref: '#/components/schemas/PlatformCode' }
         name: { type: string, minLength: 1 }
         bindAccount: { type: boolean }
-        syncSubmissions: { type: boolean }
+        syncSubmissions: { type: boolean, description: 同步有编号和判题结果的逐条个人提交 }
+        syncPractice: { type: boolean, description: 仅同步平台展示的个人练习汇总，不推断提交明细 }
+        collectorPractice: { type: boolean, description: 支持使用经组长本人授权的会话核对练习汇总 }
         discoverContests: { type: boolean, description: 该平台支持自动发现比赛日程 }
         syncStandings: { type: boolean }
         collectorStandings: { type: boolean, description: 平台支持使用经组长本人授权的服务端会话采集赛时榜单 }

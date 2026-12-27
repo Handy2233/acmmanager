@@ -20,6 +20,8 @@ export interface Platform {
   name: string
   bindAccount: boolean
   syncSubmissions: boolean
+  syncPractice: boolean
+  collectorPractice: boolean
   syncStandings: boolean
   discoverContests: boolean
   collectorStandings?: boolean
@@ -33,6 +35,7 @@ export interface Account {
   verified: boolean
   coveredFrom: string | null
   coveredUntil: string | null
+  profileAt?: string | null
 }
 export interface Resource {
   id: Id

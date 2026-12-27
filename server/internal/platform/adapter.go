@@ -20,6 +20,10 @@ type Adapter struct {
 	Code, Name       string
 	NormalizeAccount func(string) (string, error)
 	FetchSubmissions func(ctx context.Context, account, cursor string) (SubmissionPage, error)
+	// Profile totals have no submission IDs or verdicts. A profile sync
+	// never advances an individual submission checkpoint.
+	FetchPractice   func(ctx context.Context, account string) (PracticeSnapshot, error)
+	FetchPracticeAs func(ctx context.Context, account string, access Access) (PracticeSnapshot, error)
 	// The schedule covers contests starting in [from, until). It contains
 	// only public event metadata, never standings or account information.
 	DiscoverContests func(ctx context.Context, from, until time.Time) ([]ScheduledContest, error)

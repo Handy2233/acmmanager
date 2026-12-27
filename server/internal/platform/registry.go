@@ -25,6 +25,8 @@ type Info struct {
 	Name               string       `json:"name"`
 	BindAccount        bool         `json:"bindAccount"`
 	SyncSubmissions    bool         `json:"syncSubmissions"`
+	SyncPractice       bool         `json:"syncPractice"`
+	CollectorPractice  bool         `json:"collectorPractice"`
 	DiscoverContests   bool         `json:"discoverContests"`
 	SyncStandings      bool         `json:"syncStandings"`
 	CollectorStandings bool         `json:"collectorStandings"`
@@ -49,7 +51,13 @@ func New(enabled ...Adapter) (*Registry, error) {
 		if a.FetchStandingsAs != nil && (a.FetchStandings == nil || a.NormalizeAccount == nil) {
 			return nil, fmt.Errorf("%s needs public standings and account normalization to use authorized sources", a.Code)
 		}
-		if a.ValidSession != nil && a.FetchStandingsAs == nil {
+		if a.FetchPractice != nil && (a.NormalizeAccount == nil || a.FetchSubmissions != nil) {
+			return nil, fmt.Errorf("%s needs a normalized account and a distinct profile sync mode", a.Code)
+		}
+		if a.FetchPracticeAs != nil && a.FetchPractice == nil {
+			return nil, fmt.Errorf("%s needs profile sync to use authorized profile sources", a.Code)
+		}
+		if a.ValidSession != nil && a.FetchStandingsAs == nil && a.FetchPracticeAs == nil {
 			return nil, fmt.Errorf("%s cannot validate sessions without authorized sources", a.Code)
 		}
 		if a.FetchSubmissions != nil && a.NormalizeAccount == nil {
@@ -79,6 +87,8 @@ func (r *Registry) List() []Info {
 			Code: code, Name: a.Name,
 			BindAccount:        a.NormalizeAccount != nil,
 			SyncSubmissions:    a.FetchSubmissions != nil,
+			SyncPractice:       a.FetchPractice != nil,
+			CollectorPractice:  a.FetchPracticeAs != nil,
 			DiscoverContests:   a.DiscoverContests != nil,
 			SyncStandings:      a.FetchStandings != nil,
 			CollectorStandings: a.FetchStandingsAs != nil,
@@ -166,7 +176,7 @@ func (r *Registry) Standings(ctx context.Context, code, contest string) (Standin
 // which may contain portions of the operator's private input.
 func (r *Registry) ValidSession(code string, data []byte) bool {
 	a, err := r.lookup(code)
-	if err != nil || a.FetchStandingsAs == nil || len(data) == 0 {
+	if err != nil || (a.FetchStandingsAs == nil && a.FetchPracticeAs == nil) || len(data) == 0 {
 		return false
 	}
 	if a.ValidSession == nil {
