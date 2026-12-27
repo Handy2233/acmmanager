@@ -31,7 +31,7 @@ docker compose config -q
 `.env`、数据库备份和平台会话均只供部署管理员使用，禁止提交或公开。数据库密码以容器环境变量注入，能访问 Docker 管理接口的人员也可能读取。检查配置用 `docker compose config -q`，不要分享未经脱敏的完整配置、容器环境或日志。生产环境应限制 Docker 管理权限，并将密钥另行保管。
 
 - `ACM_SECURE_COOKIE=true` 用于 HTTPS。仅在开发机通过本地 HTTP 试用时改为 `false`，恢复 HTTPS 后重新创建应用容器。
-- `ACM_CODEFORCES` 与 `ACM_NOWCODER` 是各自的远程能力开关。`ACM_SYNC_INTERVAL=30m` 为账号数据同步周期，设为 `0s` 时关闭定时扫描，保留手动同步。详见 [Codeforces 接入](codeforces.md)。
+- 赛程采集和个人提交各有独立的[同步开关](#同步开关)。默认启用牛客与 Codeforces，凭公开数据就可以获取比赛日程。
 - `ACM_DB_NAME` 默认 `acm_manager`，只在切换到已经还原的数据库时修改。应用使用 `postgres://acm_app@postgres:5432/acm_manager?sslmode=disable`，密码由 `PGPASSWORD` 提供。该地址仅适用于同机 Compose 私有网络，跨主机数据库应按实际环境配置 TLS。
 - 使用 [PostgreSQL 18 官方镜像](https://hub.docker.com/_/postgres) 时数据卷挂在 `/var/lib/postgresql`。固定 Compose 项目名或仓库目录，避免意外创建不同的空卷。初始化配置和密码仅对空卷生效。已有数据库轮换密码时必须同时更新数据库角色和部署配置。
 
@@ -92,9 +92,29 @@ location / {
 }
 ```
 
+## 同步开关
+
+| 变量 | 默认值 | 设置方式 |
+|---|---|---|
+| `ACM_CONTEST_INTERVAL` | `30m` | 自动刷新赛程的间隔。开启时后台还会检查近期比赛的赛后榜单。设为 `0s` 可同时停用这两项自动任务，保留教练手动刷新和单场同步 |
+| `ACM_SYNC_INTERVAL` | `30m` | 已核验个人账号的同步周期。设为 `0s` 只停用个人提交的定时同步，队员仍可手动同步本人的已核验账号 |
+| `ACM_NOWCODER` | `true` | 设为 `false` 关闭牛客远程日程和榜单访问 |
+| `ACM_CODEFORCES` | `true` | 设为 `false` 关闭 Codeforces 远程日程、榜单和个人提交访问 |
+
+两个周期都接受 Go 时长，如 `30m` 或 `1h`。非零值最短为 `1m`。如只想保留自动赛程和赛果匹配，可保持 `ACM_CONTEST_INTERVAL=30m` 并设置 `ACM_SYNC_INTERVAL=0s`。关闭单个平台远程能力会隐藏其赛程刷新入口，保留已有数据、账号绑定和文件导入。修改运行配置后执行以下命令。
+
+```bash
+docker compose config -q
+docker compose up -d --no-build --force-recreate --wait app
+```
+
+开启的来源需要访问对应的 HTTPS 站点 `ac.nowcoder.com` 和 `codeforces.com`。首次启动后，用教练账号打开「训练赛」，检查最近成功时间和场次数。已有日程按上次检查时间判断是否到期。即使没有任何队员账号也应能看到近期公开赛程。只有相应平台存在在队且已核验的账号时，才会自动拉取赛后榜单。榜单匹配不会自动生成考勤、确认成绩或发布终榜。
+
+健康检查通过并不保证外站可达。若日程刷新失败，保留上次成功的结果，检查出口、授权状态和来源提示，再由教练手动刷新。单场结果缺失时核对学校筛选、账号归属、封榜状态和公开范围，必要时按[集中采集与文件补录](collection.md)处理。Codeforces 的个人提交和赛时排名分别采集，详见 [Codeforces 接入](codeforces.md)。
+
 ## 可选的牛客专用账号
 
-`ACM_NOWCODER_SCHOOL` 填写平台显示的完整学校名称。学校过滤会使名册中学校未填写或写法不一致的账号缺失，验收时要核对范围。默认不提供会话文件，数据范围受公开接口限制。
+`ACM_NOWCODER_SCHOOL` 可选填平台显示的完整学校名称。仅在读取榜单时按学校筛选，公开赛程范围不受影响。学校未填写或写法不一致的账号可能被排除。校队身份仍要按已核验的 UID 匹配。默认不提供会话文件，数据范围受公开接口限制。
 
 如需使用经授权的校队专用账号，在部署机的 `local/nowcoder.session` 单独保管单行 HTTP Cookie 内容，省略头部字段名。仅允许管理员和容器内的服务账号读取。将以下配置保存到 `local/compose.nowcoder.yaml`，只读挂载该文件。
 
