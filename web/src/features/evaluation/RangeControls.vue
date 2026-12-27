@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { CalendarDays } from '@lucide/vue'
 import Dialog from '../../components/Dialog.vue'
 import { shiftDay, today } from '../../shared/format'
-import { daysBetween, lastDays, rangeText, type Period } from './types'
+import { daysBetween, lastDays, lastWeek, rangeText, type Period } from './types'
 
 const period = defineModel<Period>({required:true})
 const custom = ref(false)
@@ -11,12 +11,6 @@ const from = ref('')
 const through = ref('')
 const error = ref('')
 const options = [7,28,90]
-function lastWeek() {
-  const day = today()
-  const weekday = new Date(day + 'T00:00:00Z').getUTCDay() || 7
-  const until = shiftDay(day,1-weekday)
-  return { from: shiftDay(until,-7), until }
-}
 const current = computed(() => {
   const week = lastWeek()
   if (period.value.from === week.from && period.value.until === week.until) return 'last-week'

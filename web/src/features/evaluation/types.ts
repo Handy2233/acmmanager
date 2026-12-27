@@ -102,6 +102,14 @@ export function lastDays(span: number): Period {
   const until = shiftDay(today(),1)
   return {from:shiftDay(until,-span),until}
 }
+
+export function lastWeek(): Period {
+  const day = today()
+  const weekday = new Date(day + 'T00:00:00Z').getUTCDay() || 7
+  const until = shiftDay(day,1-weekday)
+  return { from: shiftDay(until,-7), until }
+}
+
 export function daysBetween(p: Period): number {
   return Math.round((Date.parse(p.until) - Date.parse(p.from)) / 86400_000)
 }

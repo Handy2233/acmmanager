@@ -3,22 +3,28 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, isCoach } from '../../api/client'
 import Feedback from '../../components/Feedback.vue'
-import { memberList, memberName } from '../../shared/members'
+import { activeMembers, memberList, memberName } from '../../shared/members'
 import { timestamp } from '../../shared/format'
 import { useResource } from '../../shared/state'
 import { rangeText } from '../evaluation/types'
 import { purposes, type Report } from './types'
 import AppealsList from './AppealsList.vue'
 import AuditList from './AuditList.vue'
+import WeeklyReports from './WeeklyReports.vue'
 
 const route = useRoute()
-const tab = computed(() => route.query.tab === 'audit' && isCoach.value ? 'audit' : route.query.tab === 'appeals' ? 'appeals' : 'reports')
+const tab = computed(() => {
+  const value = route.query.tab
+  if (isCoach.value && (value === 'audit' || value === 'weekly')) return value
+  return value === 'appeals' ? value : 'reports'
+})
 const purpose = ref('')
 const member = ref('')
 watch(() => route.query.member, id => {
   member.value = isCoach.value && typeof id === 'string' ? id : ''
 }, { immediate: true })
 const people = useResource(memberList)
+const team = computed(() => activeMembers(people.data.value ?? []))
 const { data, loading, error, reload } = useResource(signal =>
   tab.value === 'reports' ? get<Report[]>('/reports',signal) : Promise.resolve([]),
   [tab],
@@ -32,6 +38,7 @@ const visible = computed(() => (data.value ?? []).filter(r =>
     <h1>训练档案</h1>
     <div class="tabs">
       <RouterLink to="/reports" :class="{active:tab==='reports'}">已发布报告</RouterLink>
+      <RouterLink v-if="isCoach" to="/reports?tab=weekly" :class="{active:tab==='weekly'}">团队周报</RouterLink>
       <RouterLink to="/reports?tab=appeals" :class="{active:tab==='appeals'}">更正申请</RouterLink>
       <RouterLink to="/reports?tab=audit" :class="{active:tab==='audit'}" v-if="isCoach">操作记录</RouterLink>
     </div>
@@ -39,6 +46,7 @@ const visible = computed(() => (data.value ?? []).filter(r =>
   <AuditList v-if="tab === 'audit' && isCoach" />
   <Feedback v-else-if="people.loading.value || people.error.value" :loading="people.loading.value" :error="people.error.value" @retry="people.reload" />
   <AppealsList v-else-if="tab === 'appeals'" :people="people.data.value ?? []" />
+  <WeeklyReports v-else-if="tab === 'weekly' && isCoach" :members="team" />
   <section class="card" v-else>
     <div class="card-head">
       <h2>历史报告<span class="badge">{{ visible.length }}</span></h2>
@@ -76,4 +84,7 @@ const visible = computed(() => (data.value ?? []).filter(r =>
 <style scoped>
 select { width: auto; max-width: 192px; font-size: 13px }
 .tabs { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px }
+@media(max-width:420px) {
+  .tabs:has(a:nth-child(4)) { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); text-align: center }
+}
 </style>
