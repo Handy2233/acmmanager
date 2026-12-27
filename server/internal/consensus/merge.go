@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"errors"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ type Result struct {
 
 type observation struct {
 	source int
+	full   bool
 	entry  platform.Entry
 }
 
@@ -64,6 +64,7 @@ func Merge(boards []platform.Standings) (Result, error) {
 	}
 	groups := make(map[string]*member)
 	for i, b := range active {
+		unrestricted := !b.Limited && !b.Subset
 		for _, e := range b.Entries {
 			if e.Team || len(e.Accounts) > 1 {
 				continue
@@ -84,10 +85,10 @@ func Merge(boards []platform.Standings) (Result, error) {
 				result.Duplicates++
 			}
 			// A repeated page contributes at most one vote for this account.
-			if !b.Limited && !b.Subset && (len(g.rows) == 0 || g.rows[len(g.rows)-1].source != i) {
+			if unrestricted && (len(g.rows) == 0 || g.rows[len(g.rows)-1].source != i) {
 				g.full++
 			}
-			g.rows = append(g.rows, observation{i, e})
+			g.rows = append(g.rows, observation{i, unrestricted, e})
 		}
 	}
 	paper := newPaper(board)
@@ -106,9 +107,9 @@ func Merge(boards []platform.Standings) (Result, error) {
 		if !choice.present {
 			continue
 		}
-		if full > 0 && g.full == 0 {
+		if full > 0 && !choice.full {
 			// Only partial views support this entrant. Their majority may
-			// establish a result but cannot certify complete coverage.
+			// establish a result but a dissenting full view cannot certify it.
 			board.Limited = true
 			board.RankCount = nil
 		}
@@ -259,9 +260,4 @@ func mergePaper(out *platform.Standings, problems []platform.ContestProblem) boo
 		}
 	}
 	return true
-}
-
-// Nil pointers are not zeros. A non-finite number is never a ballot.
-func finite(x *float64) bool {
-	return x == nil || !math.IsInf(*x, 0) && !math.IsNaN(*x)
 }

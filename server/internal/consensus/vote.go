@@ -2,6 +2,7 @@ package consensus
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -66,16 +67,34 @@ func newPaper(board platform.Standings) paper {
 }
 
 func nonnegative(v *int) bool { return v == nil || *v >= 0 }
+
+// The adapter rounds each component and the total to six decimal places.
+// Allow half a unit per rounded value, plus floating-point summation error.
+func exceeds(sum, limit float64, terms int) bool {
+	ulp := math.Nextafter(limit, math.Inf(1)) - limit
+	return sum-limit > float64(terms+1)*(0.5e-6+ulp)
+}
+
+func (p paper) validScore(value *float64) bool {
+	if value == nil {
+		return true
+	}
+	v := *value
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return false
+	}
+	return p.limit == nil || v >= 0 && !exceeds(v, *p.limit, 1)
+}
+
 func (p paper) record(f facts, e platform.Entry) bool {
-	if e.Rank != nil && *e.Rank < 1 || !nonnegative(e.Solved) || !nonnegative(e.PenaltyMinutes) || !finite(e.Score) ||
-		e.Score != nil && p.limit != nil && (*e.Score < 0 || *e.Score > *p.limit) ||
+	if e.Rank != nil && *e.Rank < 1 || !nonnegative(e.Solved) || !nonnegative(e.PenaltyMinutes) || !p.validScore(e.Score) ||
 		!offer(f, field{kind: rank}, e.Rank) || !offer(f, field{kind: solved}, e.Solved) ||
 		!offer(f, field{kind: score}, e.Score) || !offer(f, field{kind: penalty}, e.PenaltyMinutes) {
 		return false
 	}
 	for _, c := range e.Cells {
 		label := strings.ToUpper(strings.TrimSpace(c.Label))
-		if label == "" || len(p.labels) > 0 && !p.labels[label] || !finite(c.Score) ||
+		if label == "" || len(p.labels) > 0 && !p.labels[label] || !p.validScore(c.Score) ||
 			!nonnegative(c.WrongBeforeAC) || !nonnegative(c.FirstACSeconds) ||
 			c.FirstACSeconds != nil && p.duration > 0 && int64(*c.FirstACSeconds) >= p.duration {
 			return false
@@ -118,7 +137,7 @@ func (p paper) entry(key string, f facts) (platform.Entry, bool) {
 		c := platform.Cell{Label: k.label, Outcome: v, Score: get[float64](f, field{k.label, score}),
 			WrongBeforeAC: get[int](f, field{k.label, wrong}), FirstACSeconds: get[int](f, field{k.label, firstAC})}
 		if c.FirstACSeconds != nil && c.Outcome != "solved" ||
-			c.Outcome == "untried" && c.WrongBeforeAC != nil && *c.WrongBeforeAC > 0 {
+			c.Outcome == "untried" && (c.WrongBeforeAC != nil && *c.WrongBeforeAC > 0 || c.Score != nil && *c.Score != 0) {
 			return e, false
 		}
 		e.Cells = append(e.Cells, c)
@@ -128,24 +147,44 @@ func (p paper) entry(key string, f facts) (platform.Entry, bool) {
 		return e, false
 	}
 	slices.SortFunc(e.Cells, func(a, b platform.Cell) int { return strings.Compare(a.Label, b.Label) })
+	if p.limit != nil {
+		// In a points contest, known nonnegative components are a lower
+		// bound. Do not require equality or fill unobserved cells with zero.
+		sum, n := 0.0, 0
+		for _, c := range e.Cells {
+			if c.Score != nil {
+				sum += *c.Score
+				n++
+			}
+		}
+		if exceeds(sum, *p.limit, n) || e.Score != nil && exceeds(sum, *e.Score, n) {
+			return e, false
+		}
+	}
 	return e, true
 }
 
+type ballot struct {
+	facts
+	full bool
+}
+
 type decision struct {
-	facts                           facts
+	ballot
 	sources                         int
 	ok, present, disputed, enriched bool
 }
 
 func decide(rows []observation, absent int, p paper) decision {
 	var d decision
-	votes := make([]facts, 0, len(rows))
+	votes := make([]ballot, 0, len(rows))
 	for i, o := range rows {
 		if i == 0 || rows[i-1].source != o.source {
-			votes = append(votes, make(facts, 4+len(o.entry.Cells)*3))
+			votes = append(votes, ballot{make(facts, 4+len(o.entry.Cells)*3), o.full})
+			d.full = d.full || o.full
 		}
 		// Duplicate rows in one source can add information but never votes.
-		if !p.record(votes[len(votes)-1], o.entry) {
+		if !p.record(votes[len(votes)-1].facts, o.entry) {
 			return d
 		}
 	}
@@ -162,14 +201,14 @@ func decide(rows []observation, absent int, p paper) decision {
 	d.present = true
 	if len(votes) == 1 {
 		d.ok = true
-		d.facts = votes[0]
+		d.ballot = votes[0]
 		return d
 	}
 
-	union := make(facts, len(votes[0]))
+	union := make(facts, len(votes[0].facts))
 	var disputed []field
 	for _, vote := range votes {
-		for k, v := range vote {
+		for k, v := range vote.facts {
 			if prev, ok := union[k]; !ok {
 				union[k] = v
 			} else if prev != nil && prev != v {
@@ -179,19 +218,19 @@ func decide(rows []observation, absent int, p paper) decision {
 		}
 	}
 	if len(disputed) == 0 {
-		d.enriched = slices.ContainsFunc(votes, func(v facts) bool { return len(v) != len(union) })
+		d.enriched = slices.ContainsFunc(votes, func(v ballot) bool { return len(v.facts) != len(union) })
 		d.ok, d.facts = true, union
 		return d
 	}
 	d.disputed = true
-	d.facts, d.ok = majority(votes, disputed, quorum)
+	d.ballot, d.ok = majority(votes, disputed, quorum)
 	return d
 }
 
 // Require the same strict majority to support the entire vector of disputed
 // facts. Independent majorities per column could invent a result endorsed by
 // no one. Missing fields do not vote; rejected ballots cannot supply extras.
-func majority(votes []facts, disputed []field, quorum int) (facts, bool) {
+func majority(votes []ballot, disputed []field, quorum int) (ballot, bool) {
 	agrees := func(a, b facts) bool {
 		for _, k := range disputed {
 			if a[k] == nil || a[k] != b[k] {
@@ -206,23 +245,24 @@ func majority(votes []facts, disputed []field, quorum int) (facts, bool) {
 	balance := 0
 	for _, vote := range votes {
 		if balance == 0 {
-			candidate = vote
+			candidate = vote.facts
 			balance = 1
-		} else if agrees(candidate, vote) {
+		} else if agrees(candidate, vote.facts) {
 			balance++
 		} else {
 			balance--
 		}
 	}
 	if balance == 0 {
-		return nil, false
+		return ballot{}, false
 	}
-	out := make(facts, len(candidate))
+	out := ballot{facts: make(facts, len(candidate))}
 	support := 0
 	for _, vote := range votes {
-		if agrees(candidate, vote) {
+		if agrees(candidate, vote.facts) {
 			support++
-			maps.Copy(out, vote)
+			out.full = out.full || vote.full
+			maps.Copy(out.facts, vote.facts)
 		}
 	}
 	return out, support >= quorum

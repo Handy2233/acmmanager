@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"acmmanager/server/internal/collectors"
 	"acmmanager/server/internal/contests"
-	"acmmanager/server/internal/platform"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -14,21 +14,26 @@ type boardClaim struct {
 	id        int64
 	code, key string
 	attempted time.Time
+	hadCache  bool
 }
 
 // The claim is committed before fetching. The attempt timestamp fences late
 // responses, and the cooldown is longer than the maximum network timeout.
 func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, error) {
 	item := boardClaim{code: code}
-	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	updated, err := s.collectors.ChangedAt(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	err = pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var previous *time.Time
 		err := tx.QueryRow(ctx, `WITH audience AS (
-              SELECT max(a.verified_at) AS latest FROM oj_account a
+              SELECT CASE WHEN max(a.verified_at) IS NOT NULL THEN greatest(max(a.verified_at),$2::timestamptz) END AS latest FROM oj_account a
                 JOIN member m ON m.id=a.member_id
               WHERE a.platform=$1 AND a.disabled_at IS NULL AND a.verified_at IS NOT NULL
                 AND m.role='member' AND m.archived_at IS NULL
             )
-            SELECT c.id,c.external_key,a.attempted_at
+            SELECT c.id,c.external_key,a.attempted_at,(a.fetched_at IS NOT NULL AND a.last_error='' AND (a.attempted_at IS NULL OR a.attempted_at<=a.fetched_at))
             FROM contest c JOIN contest_automation a ON a.contest_id=c.id CROSS JOIN audience u
             WHERE u.latest IS NOT NULL AND c.platform=$1 AND c.external_key<>''
               AND c.format='solo' AND c.kind='official' AND c.phase IN ('scheduled','provisional')
@@ -48,7 +53,7 @@ func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, err
                      WHEN c.ends_at>now()-interval '2 days' THEN interval '1 hour'
                      ELSE interval '1 day' END)
             ORDER BY c.ends_at DESC,c.id DESC
-            LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, code).Scan(&item.id, &item.key, &previous)
+            LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, code, updated).Scan(&item.id, &item.key, &previous, &item.hadCache)
 		if err != nil {
 			return err
 		}
@@ -67,7 +72,7 @@ func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, err
 
 // Commit in the same event → automation lock order as manual roster changes.
 // A cancelled, finalized, re-keyed or superseded contest must not be touched.
-func (s *Service) finishBoard(ctx context.Context, item boardClaim, board platform.Standings, message string) error {
+func (s *Service) finishBoard(ctx context.Context, item boardClaim, round collectors.Round, message string) error {
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var one int
 		if err := tx.QueryRow(ctx, `SELECT 1 FROM contest
@@ -85,7 +90,23 @@ func (s *Service) finishBoard(ctx context.Context, item boardClaim, board platfo
 			_, err := tx.Exec(ctx, "UPDATE contest_automation SET last_error=$2 WHERE contest_id=$1", item.id, message)
 			return err
 		}
-		return contests.CacheStandings(ctx, tx, item.id, board)
+		decision, err := s.collectors.Resolve(ctx, tx, item.id, round)
+		if err != nil {
+			return err
+		}
+		if rejected := decision.Rejected; rejected != nil {
+			if rejected.Stale {
+				// Preserve a previously usable snapshot without stamping
+				// the rejected response as the most recent successful fetch.
+				if item.hadCache {
+					_, err = tx.Exec(ctx, `UPDATE contest_automation SET attempted_at=fetched_at WHERE contest_id=$1`, item.id)
+				} else {
+					_, err = tx.Exec(ctx, `UPDATE contest_automation SET last_error=$2 WHERE contest_id=$1`, item.id, rejected.Message)
+				}
+			}
+			return err
+		}
+		return contests.CacheStandings(ctx, tx, item.id, decision.Board)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -101,21 +122,21 @@ func (s *Service) refreshBoards(ctx context.Context, code string) error {
 		if err != nil || item == nil {
 			return err
 		}
-		requestCtx, stop := context.WithTimeout(ctx, 4*time.Minute)
-		board, err := s.registry.Standings(requestCtx, item.code, item.key)
+		requestCtx, stop := context.WithTimeout(ctx, 10*time.Minute)
+		round, err := s.collectors.Fetch(requestCtx, item.code, item.key)
 		stop()
-		if err == nil && !board.Final {
+		if err == nil && !round.Final() {
 			err = invalid("终榜尚未公布，稍后自动复查")
 		}
 		if err == nil {
-			err = s.finishBoard(ctx, *item, board, "")
+			err = s.finishBoard(ctx, *item, round, "")
 		}
 		if err == nil {
 			continue
 		}
 		msg, retry := classify(err)
 		finish, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		markErr := s.finishBoard(finish, *item, platform.Standings{}, msg)
+		markErr := s.finishBoard(finish, *item, collectors.Round{}, msg)
 		done()
 		if markErr != nil {
 			return markErr

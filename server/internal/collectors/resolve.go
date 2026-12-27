@@ -1,0 +1,236 @@
+package collectors
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"acmmanager/server/internal/collectorfile"
+	"acmmanager/server/internal/consensus"
+	"acmmanager/server/internal/platform"
+)
+
+// Rejection is a safe, expected outcome of an observation, distinct from a
+// database error. Callers commit its diagnostic record, never a new result.
+type Rejection struct {
+	Message string
+	Retry   bool
+	Stale   bool
+}
+
+func (e *Rejection) Error() string               { return e.Message }
+func (e *Rejection) SyncFailure() (string, bool) { return e.Message, e.Retry }
+
+type Decision struct {
+	Board    platform.Standings
+	Rejected *Rejection
+}
+
+type receipt struct {
+	total, success, conflicts, duplicates int
+	method, status                        string
+	version                               *time.Time
+}
+
+// Resolve runs with the contest already locked, inside the caller's atomic
+// cache or job transaction. Never wait for network calls here.
+func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Round) (Decision, error) {
+	direct := len(r.samples) == 0
+	if direct && !s.supports(r.code) {
+		return Decision{Board: r.Board}, nil
+	}
+	var latestStart, latestVersion *time.Time
+	err := tx.QueryRow(ctx, `SELECT max(started_at),max(updated_at) FILTER(WHERE status IN ('success','partial'))
+        FROM collector_run WHERE contest_id=$1 AND status<>'stale'`, contestID).Scan(&latestStart, &latestVersion)
+	if err != nil {
+		return Decision{}, err
+	}
+	info := receipt{total: len(r.samples), method: "none", status: "failed"}
+	var decision Decision
+	var latest time.Time
+	var groups map[int64][]platform.Standings
+	var retry bool
+	if direct {
+		// A fallback after all grants were revoked is still subject to the
+		// last accepted version. Never replace a dated board with an undated one.
+		if latestStart == nil && r.Board.UpdatedAt.IsZero() {
+			return Decision{Board: r.Board}, nil
+		}
+		info.total, info.success = 1, 1
+		latest = r.Board.UpdatedAt
+	} else {
+		groups, retry, err = s.revalidate(ctx, tx, r, &info)
+		if err != nil {
+			return Decision{}, err
+		}
+		for _, boards := range groups {
+			for _, b := range boards {
+				if b.UpdatedAt.After(latest) {
+					latest = b.UpdatedAt
+				}
+			}
+		}
+	}
+	if !latest.IsZero() {
+		info.version = &latest
+	}
+	switch {
+	case latestStart != nil && r.started.Before(*latestStart) && (latestVersion == nil || !latest.After(*latestVersion)),
+		info.success > 0 && latestVersion != nil && latest.Before(*latestVersion):
+		info.status = "stale"
+		decision.Rejected = &Rejection{Message: "本轮数据早于已核实的版本，已保留较新结果", Stale: true}
+	case direct:
+		info.status, info.method = "success", "single"
+		if r.Board.Limited {
+			info.status = "partial"
+		}
+		decision.Board = r.Board
+		decision.Board.Notice = "本次使用常规采集来源。" + decision.Board.Notice
+	case info.success == 0:
+		decision.Rejected = &Rejection{Message: "未取得可用的组长终榜，请检查授权状态、平台可见范围和终测进度", Retry: retry}
+	default:
+		result, mergeErr := mergeOwners(groups, latest)
+		info.conflicts, info.duplicates = result.Conflicts, result.Duplicates
+		if mergeErr != nil {
+			info.status, info.method = "conflict", "conflict"
+			decision.Rejected = &Rejection{Message: "组长来源结果冲突，已暂停本轮导入，请核对平台终榜后重试"}
+		} else {
+			info.method, info.status = result.Method, "success"
+			decision.Board = result.Board
+			if info.success < info.total || result.Board.Limited {
+				info.status = "partial"
+			}
+			if info.success < info.total {
+				decision.Board.Limited = true
+			}
+			notice := fmt.Sprintf("组长来源 %d/%d 可用。", info.success, info.total)
+			if info.method == "consensus" {
+				notice += "存在分歧，已按独立组长的严格多数核对，请特别复核。"
+			}
+			if info.method == "latest" {
+				notice += "优先采用平台标明的最新版本。"
+			}
+			if info.status == "partial" {
+				notice += "部分来源或覆盖范围受限，不据此推断缺席。"
+			}
+			decision.Board.Notice = notice + decision.Board.Notice
+		}
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO collector_run(contest_id,started_at,updated_at,total,success,conflicts,duplicates,method,status)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, contestID, r.started, info.version, info.total, info.success, info.conflicts, info.duplicates, info.method, info.status)
+	if err != nil {
+		return Decision{}, err
+	}
+	if decision.Rejected != nil && !decision.Rejected.Stale {
+		// A conflict or total failure must not leave an older preview usable.
+		// Manual files, published scores and coach decisions are untouched.
+		if _, err = tx.Exec(ctx, `UPDATE contest_automation SET last_error=$2 WHERE contest_id=$1`, contestID, decision.Rejected.Message); err != nil {
+			return Decision{}, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE source_batch SET phase='rejected',staged=NULL,
+            fingerprint='superseded.'||id::text||'.'||fingerprint
+            WHERE channel='api' AND platform=$1 AND scope_key='results:'||$2::bigint::text AND phase='preview'`, r.code, contestID); err != nil {
+			return Decision{}, err
+		}
+	}
+	return decision, nil
+}
+
+// Each leader gets one vote even when more than one verified account was
+// enabled. Independent accounts can still contribute non-overlapping facts.
+func mergeOwners(groups map[int64][]platform.Standings, latest time.Time) (consensus.Result, error) {
+	unique := make([]platform.Standings, 0, len(groups))
+	skipped, duplicates := 0, 0
+	for _, id := range slices.Sorted(maps.Keys(groups)) {
+		observations := groups[id]
+		active := make([]platform.Standings, 0, len(observations))
+		for _, board := range observations {
+			if board.UpdatedAt.Equal(latest) {
+				active = append(active, board)
+			} else {
+				skipped++
+			}
+		}
+		switch len(active) {
+		case 0:
+			continue
+		case 1:
+			unique = append(unique, active[0])
+		default:
+			combined, err := consensus.Merge(active)
+			if err != nil {
+				return combined, err
+			}
+			duplicates += combined.Duplicates
+			unique = append(unique, combined.Board)
+		}
+	}
+	result, err := consensus.Merge(unique)
+	result.Duplicates += duplicates
+	if err == nil && len(unique) == 1 && skipped > 0 {
+		result.Method = "latest"
+	}
+	return result, err
+}
+
+func (s *Service) revalidate(ctx context.Context, tx pgx.Tx, r Round, info *receipt) (map[int64][]platform.Standings, bool, error) {
+	current, err := roster(ctx, tx, r.code, true)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, err := tx.Query(ctx, activeGrants+" ORDER BY g.id FOR UPDATE OF g", r.code)
+	if err != nil {
+		return nil, false, err
+	}
+	grants, err := pgx.CollectRows(rows, scanGrant)
+	if err != nil {
+		return nil, false, err
+	}
+	live := make(map[int64]grant, len(grants))
+	for _, g := range grants {
+		live[g.id] = g
+	}
+	groups := map[int64][]platform.Standings{}
+	retry := false
+	for _, src := range r.samples {
+		g, ok := live[src.id]
+		if !ok || src.owner != g.owner || src.uid != g.uid || src.account != g.account || !src.changed.Equal(g.changed) {
+			continue
+		}
+		if src.modified.IsZero() {
+			retry = retry || src.retry
+			continue
+		}
+		modified, ok := collectorfile.Ready(s.dir, r.code, src.id)
+		if !ok || !modified.Equal(src.modified) {
+			continue
+		}
+		if src.state == "" || src.state == "unconfigured" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE collector_grant
+            SET status=$2,checked_at=clock_timestamp(),succeeded_at=CASE WHEN $3 THEN clock_timestamp() ELSE succeeded_at END
+            WHERE id=$1 AND revoked_at IS NULL AND (checked_at IS NULL OR checked_at<=$4)`, g.id, src.state, src.board.Final, r.started); err != nil {
+			return nil, false, err
+		}
+		if !src.board.Final {
+			retry = retry || src.retry
+			continue
+		}
+		// Never transfer a result to a replacement binding. A new roster
+		// should be sampled again before it can affect any of the team.
+		if !maps.Equal(current, r.roster) {
+			return nil, false, errRosterChange
+		}
+		groups[g.owner] = append(groups[g.owner], src.board)
+		info.success++
+	}
+	return groups, retry, nil
+}
+
+var errRosterChange = errors.New("verified roster changed during collection")
