@@ -1,9 +1,10 @@
 openapi: 3.0.3
 info:
   title: ACM 校队训练系统
-  version: 0.3.0
+  version: 1.0.0
   description: |
-    所有业务接口均为同源请求。登录后携带 `acm_session` Cookie。除登录外，所有写请求还需附上
+    所有业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
+    部署时可通过 `ACM_COOKIE_NAME` 调整。除登录外，所有写请求还需附上
     `X-CSRF-Token`，其值来自登录或查询会话的 `csrfToken`。首次登录或重置密码后，
     `mustChangePassword=true` 的用户只能查询会话、改密和退出。改密后需要重新登录。
 
@@ -53,6 +54,31 @@ paths:
         '503': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
 
+  /operations/sync:
+    get:
+      operationId: getSyncOperations
+      tags: [运行状态]
+      summary: 教练和管理员查看各平台同步状态
+      description: |
+        使用同一查询时点汇总账号覆盖、赛程刷新、终榜采集和作业状态。仅提供汇总计数、时间和错误类别。
+        终榜计数仅含近 28 天内开赛、已经结束且尚未定榜的自动收录个人赛。匹配人数为零的有效缓存也计入就绪数。
+      responses:
+        '200':
+          description: 同步状态汇总
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asOf, platforms]
+                properties:
+                  asOf: { type: string, format: date-time }
+                  platforms:
+                    type: array
+                    items: { $ref: '#/components/schemas/SyncPlatform' }
+        '403': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
   /login:
     post:
       operationId: login
@@ -76,7 +102,7 @@ paths:
           description: 会话建立
           headers:
             Set-Cookie:
-              description: acm_session，HttpOnly，SameSite=Lax，生产环境启用 Secure
+              description: 会话 Cookie 默认名为 acm_session，HttpOnly，SameSite=Lax，生产环境启用 Secure
               schema: { type: string }
           content:
             application/json:
@@ -170,6 +196,75 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Member' }
         '409': { $ref: '#/components/responses/Failure' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        default: { $ref: '#/components/responses/Failure' }
+  /members/batch/preview:
+    post:
+      operationId: previewMemberBatch
+      tags: [名册]
+      summary: 教练预览 CSV 名册和平台账号冲突
+      description: |
+        名册为 JSON 内的 UTF-8 CSV 文本，可含 BOM。首行须包含 code、display_name，平台列按 bindAccount 能力选填。
+        表头错误、非法编码或数据行数超限返回 422。逐行检查队内编号、姓名、规范化后的平台账号和已有绑定，
+        同一份名册中的重复项也会列入 issues。预览不创建账号。
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberBatchInput' }
+            example:
+              csv: |
+                code,display_name,nowcoder,codeforces,luogu,vjudge
+                S01,示例队员,,,,
+      responses:
+        '200':
+          description: 标准化名册、逐行问题和确认令牌
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            ETag: { $ref: '#/components/headers/BatchTag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemberBatchPreview' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /members/batch/confirm:
+    post:
+      operationId: confirmMemberBatch
+      tags: [名册]
+      summary: 原预览教练一次性创建整批队员和待核验绑定
+      description: |
+        重新提交原名册与预览令牌。任一行存在问题都会阻止整批写入。名册或账号状态冲突时需重新预览。
+        每个账号的初始密码只在成功响应中返回一次，首次登录必须修改。请勿记录或缓存响应正文。
+        重复提交已导入的名册无法再次取得初始密码，需要时由有权管理该账号的人员重置。
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - $ref: '#/components/parameters/BatchIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberBatchInput' }
+      responses:
+        '201':
+          description: 按原名册顺序返回新建账号和初始密码
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    minItems: 1
+                    maxItems: 100
+                    items: { $ref: '#/components/schemas/InitialLogin' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '412': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
         '429': { $ref: '#/components/responses/Throttled' }
         default: { $ref: '#/components/responses/Failure' }
   /members/{id}:
@@ -1008,6 +1103,8 @@ paths:
       summary: 教练核对并发布一份不可覆盖的报告
       description: |
         个人报告须选择不含未来日期的 1 至 366 天周期。相同类型、对象和范围再次发布时必须说明修订理由。
+        成长报告需有已核实的训练、个人终榜或补题结论，完整同步覆盖下确认零训练也可发布。
+        本人同周期成长报告的未结异议、本期已结束比赛的成绩异议或已到期补题异议会阻止发布。
         考核报告需有已结束场次或到期任务，无待核记录和本期未处理的出勤、成绩、任务异议。
         选拔报告须完成同场比较，且候选人在所选场次没有未处理的成绩异议。
         不满足条件返回 422 REVIEW_REQUIRED。新版本不会覆盖旧版本。
@@ -1023,6 +1120,67 @@ paths:
       responses:
         '201': { $ref: '#/components/responses/Resource' }
         '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /reports/batch/preview:
+    post:
+      operationId: previewReportBatch
+      tags: [报告与复核]
+      summary: 教练逐人核对同一周期的成长或考核报告
+      description: |
+        按输入顺序返回每位队员的发布状态，发布条件与单人报告一致。预览不写入报告或审计记录。
+        未找到、已归档、证据不足、尚有待处理事项或缺少修订说明的队员列为 blocked。
+        对比上一版本时核对规则、结果、证据和来源，忽略计算时刻与报告期外的覆盖时间变化。
+        仅备注变化的批量请求会跳过内容相同的报告。如需另存只修改备注的版本，请使用单人发布。
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportBatchInput' }
+            example:
+              purpose: growth
+              from: '2026-06-01'
+              until: '2026-06-08'
+              memberIds: ['3', '4']
+              note: 本周个人训练复盘
+      responses:
+        '200':
+          description: 逐人状态、原因、版本和整批确认令牌
+          headers:
+            ETag: { $ref: '#/components/headers/BatchTag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportBatchPreview' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /reports/batch/confirm:
+    post:
+      operationId: confirmReportBatch
+      tags: [报告与复核]
+      summary: 原预览教练确认并发布可发布的报告
+      description: |
+        按原顺序提交同一请求和预览令牌。服务器重新核对全批，仅将 ready 行连同发布审计在同一事务内写入。
+        没有 ready 行时返回 422。预览已经过期时返回 412，并发写入相同版本时可能返回 409，需重新预览。
+        同一教练用同一请求和令牌重试已成功的确认会得到原始回执，不产生新版本。
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - $ref: '#/components/parameters/BatchIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportBatchInput' }
+      responses:
+        '201':
+          description: 按请求顺序返回本批实际发布的报告
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportBatchReceipt' }
+        '403': { $ref: '#/components/responses/Failure' }
+        '409': { $ref: '#/components/responses/Failure' }
+        '412': { $ref: '#/components/responses/Failure' }
         '422': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
   /reports/{id}:
@@ -1125,11 +1283,25 @@ components:
       type: apiKey
       in: cookie
       name: acm_session
+      description: 默认 Cookie 名称。自定义部署请使用 ACM_COOKIE_NAME 指定的名称。
     csrf:
       type: apiKey
       in: header
       name: X-CSRF-Token
+  headers:
+    NoStore:
+      description: 不缓存此响应
+      schema: { type: string, enum: [no-store] }
+    BatchTag:
+      description: 与响应体中的 etag 相同，确认时连同双引号一起发送
+      schema: { $ref: '#/components/schemas/BatchTag' }
   parameters:
+    BatchIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 原样传递对应的批量预览 etag，包含两端双引号
+      schema: { $ref: '#/components/schemas/BatchTag' }
     Id:
       name: id
       in: path
@@ -1192,7 +1364,7 @@ components:
           description: |
             常见错误有 LOGIN_REQUIRED、SESSION_EXPIRED、CSRF_INVALID、CROSS_ORIGIN、PASSWORD_CHANGE_REQUIRED、
             FORBIDDEN、INVALID_ID、INVALID_JSON、TOO_LARGE、NOT_FOUND、CONFLICT、STALE_PREVIEW、
-            REVIEW_CONFLICT、REVIEW_REQUIRED、INVALID_SELECTION、INVALID_SCORING、STALE_SCORING、
+            REVIEW_CONFLICT、REVIEW_REQUIRED、INVALID_ROSTER、ALREADY_EXISTS、INVALID_SELECTION、INVALID_SCORING、STALE_SCORING、
             CAPABILITY_UNSUPPORTED 和 INTERNAL。
         message: { type: string }
         requestId: { type: string }
@@ -1212,6 +1384,10 @@ components:
     Count:
       type: integer
       minimum: 0
+    BatchTag:
+      type: string
+      pattern: '^"[a-f0-9]{64}"$'
+      description: 由服务端生成的整批预览令牌
     Percent:
       type: number
       nullable: true
@@ -1240,6 +1416,54 @@ components:
         role: { type: string, enum: [member, coach, admin] }
         archived: { type: boolean }
         mustChangePassword: { type: boolean }
+    MemberBatchInput:
+      type: object
+      additionalProperties: false
+      required: [csv]
+      properties:
+        csv:
+          type: string
+          minLength: 1
+          maxLength: 524288
+          description: |
+            UTF-8 编码后不超过 512 KiB，表头之外为 1 至 100 名队员。必填列为 code 和 display_name。
+            可选列包括 nowcoder、codeforces、luogu 和 vjudge，以 GET /platforms 中的绑定能力为准。
+            每人最多申请 8 个绑定。表头不能重复，不能包含密码或角色列。
+    MemberBatchPreview:
+      type: object
+      required: [etag, rows]
+      properties:
+        etag: { $ref: '#/components/schemas/BatchTag' }
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [line, code, displayName, accounts, issues]
+            properties:
+              line: { type: integer, minimum: 2, description: CSV 原文中的起始行号 }
+              code: { type: string }
+              displayName: { type: string }
+              accounts:
+                type: object
+                description: 以平台编码为键，值为标准化后的账号标识
+                additionalProperties: { type: string }
+              issues:
+                type: array
+                items: { type: string }
+    InitialLogin:
+      type: object
+      required: [id, code, displayName, initialPassword]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        code: { $ref: '#/components/schemas/MemberCode' }
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+        initialPassword:
+          type: string
+          format: password
+          readOnly: true
+          description: 仅在整批创建成功时返回，请通过安全渠道单独交付，不写入日志。
     Session:
       type: object
       required: [user, csrfToken]
@@ -1287,6 +1511,54 @@ components:
         message: { type: string }
         preview: { $ref: '#/components/schemas/Preview' }
 
+    SyncPlatform:
+      type: object
+      required:
+        - platform
+        - name
+        - canDiscover
+        - canSyncAccounts
+        - canSyncStandings
+        - accountIntervalSeconds
+        - contestIntervalSeconds
+        - verifiedAccounts
+        - pendingAccounts
+        - coveredAccounts
+        - delayedAccounts
+        - lastAccountSuccess
+        - lastCalendarSuccess
+        - calendarError
+        - calendarEvents
+        - boardsReady
+        - boardsFailed
+        - queued
+        - running
+        - failed24h
+        - lastFailure
+        - lastFailureAt
+      properties:
+        platform: { $ref: '#/components/schemas/PlatformCode' }
+        name: { type: string }
+        canDiscover: { type: boolean }
+        canSyncAccounts: { type: boolean }
+        canSyncStandings: { type: boolean }
+        accountIntervalSeconds: { type: integer, minimum: 0, description: 个人提交自动同步间隔，未启用时为 0 }
+        contestIntervalSeconds: { type: integer, minimum: 0, description: 赛程自动刷新间隔，未启用时为 0 }
+        verifiedAccounts: { type: integer, minimum: 0, description: 在队队员已核验的有效绑定数 }
+        pendingAccounts: { type: integer, minimum: 0, description: 在队队员待核验的有效绑定数 }
+        coveredAccounts: { type: integer, minimum: 0, description: 具备明确同步覆盖起止时间的已核验账号数，包含没有提交的已同步账号 }
+        delayedAccounts: { type: integer, minimum: 0, description: 距最近成功覆盖或初次核验已超过同步间隔的账号数，手工同步模式为 0 }
+        lastAccountSuccess: { type: string, format: date-time, nullable: true }
+        lastCalendarSuccess: { type: string, format: date-time, nullable: true }
+        calendarError: { type: string, description: 最近一次赛程刷新失败时给出简要提示 }
+        calendarEvents: { $ref: '#/components/schemas/Count' }
+        boardsReady: { $ref: '#/components/schemas/Count' }
+        boardsFailed: { $ref: '#/components/schemas/Count' }
+        queued: { type: integer, minimum: 0, description: 排队、延迟重试及执行租约已过期的账号或榜单作业数 }
+        running: { $ref: '#/components/schemas/Count' }
+        failed24h: { type: integer, minimum: 0, description: 近 24 小时已停止重试的失败作业数 }
+        lastFailure: { type: string, description: 最近失败的账号或手动榜单作业类别，没有失败记录时为空字符串 }
+        lastFailureAt: { type: string, format: date-time, nullable: true }
     ContestFeed:
       type: object
       required: [platform, enabled, intervalSeconds, checkedAt, syncedAt, eventCount, error, refreshing]
@@ -1894,6 +2166,56 @@ components:
                 enum: [unique, shared, covered_unconfirmed, uncovered, unknown]
                 description: 依次为独有、多人做出、已覆盖但无法确认是否独有、确认无人做出、缺证
 
+    ReportBatchInput:
+      type: object
+      additionalProperties: false
+      required: [purpose, from, until, memberIds]
+      properties:
+        purpose: { type: string, enum: [growth, assessment] }
+        from: { type: string, format: date, description: 北京时间起始日，包含当天 }
+        until: { type: string, format: date, description: 北京时间结束日，不包含当天 }
+        memberIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+        note: { type: string, maxLength: 1000, description: 同批报告共用的公开备注。已有版本的修订必须填写说明。 }
+    ReportBatchPreview:
+      type: object
+      required: [etag, rows]
+      properties:
+        etag: { $ref: '#/components/schemas/BatchTag' }
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [memberId, status, reason, revision]
+            properties:
+              memberId: { $ref: '#/components/schemas/Id' }
+              status:
+                type: string
+                enum: [ready, blocked, unchanged]
+                description: 依次为可发布、需先处理、与最新已发布版本一致
+              reason: { type: string, description: 拦截或跳过原因，可发布时为空字符串 }
+              revision: { type: integer, minimum: 0, description: ready 时为拟发布版本号，其余为当前版本号，尚未发布过为 0 }
+    ReportBatchReceipt:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [memberId, id, revision]
+            properties:
+              memberId: { $ref: '#/components/schemas/Id' }
+              id: { $ref: '#/components/schemas/Id' }
+              revision: { type: integer, minimum: 1 }
     PersonalReportInput:
       type: object
       required: [purpose, memberId, from, until]
