@@ -1,0 +1,512 @@
+openapi: 3.0.3
+info:
+  title: ACM 校队训练系统核心接口
+  version: 0.2.0
+  description: |
+    设计契约，覆盖三类评估、组队预览和数据接入。日期区间按北京时间左闭右开。
+    bigint 主键作为十进制字符串传输。百分比统一按 0 到 100 返回，空值不等于零。
+    身份来自会话。所有写请求同时校验 CSRF 令牌。
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /platforms:
+    get:
+      operationId: listPlatforms
+      summary: 列出已启用的平台及支持的操作，前端据此生成入口
+      responses:
+        '200':
+          description: 仅包含已注册的能力，仍需按用户角色和账号归属校验权限
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Platform' }
+              example:
+                - code: campus_oj
+                  name: 校内 OJ
+                  bindAccount: true
+                  syncSubmissions: true
+                  syncStandings: false
+                  importKinds: [results]
+                - code: luogu
+                  name: 洛谷
+                  bindAccount: true
+                  syncSubmissions: false
+                  syncStandings: false
+                  importKinds: [results]
+                - code: vjudge
+                  name: VJudge
+                  bindAccount: true
+                  syncSubmissions: false
+                  syncStandings: false
+                  importKinds: [results, cells]
+        default: { $ref: '#/components/responses/Failure' }
+  /members/{memberId}/growth:
+    get:
+      operationId: getGrowth
+      summary: 本人或教练查询个人成长，来源不全时只提供观察值
+      parameters:
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/Until'
+      responses:
+        '200':
+          description: 个人周报或自选周期
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Growth' }
+        default: { $ref: '#/components/responses/Failure' }
+  /members/{memberId}/assessment:
+    get:
+      operationId: getAssessment
+      summary: 本人或教练核对出勤及任务，待核项禁止推断为未完成
+      parameters:
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/Until'
+      responses:
+        '200':
+          description: 截至统计时点已结束的场次和已到期的任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assessment' }
+              example:
+                meta:
+                  from: '2026-06-01'
+                  until: '2026-06-15'
+                  asOf: '2026-06-16T00:00:00+08:00'
+                  ruleVersion: v1
+                  sources:
+                    - { platform: local, channel: manual, status: partial, note: 有一项作业待核 }
+                attendance: { met: 1, eligible: 2, unknown: 0, excused: 2, pct: 50 }
+                tasks: { met: 1, eligible: 3, unknown: 1, excused: 0, pct: null }
+                upsolve: { met: 1, eligible: 2, unknown: 0, excused: 0, pct: 50 }
+                pending: [{ kind: task, id: '3', reason: 缺少明确的截止时间凭证 }]
+        default: { $ref: '#/components/responses/Failure' }
+  /selections:
+    post:
+      operationId: createSelection
+      summary: 教练创建并锁定选拔范围，拒绝团队赛、虚拟赛和重复场次
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, memberIds, contestIds, minRounds]
+              properties:
+                title: { type: string, minLength: 1 }
+                memberIds:
+                  type: array
+                  minItems: 2
+                  uniqueItems: true
+                  items: { $ref: '#/components/schemas/Id' }
+                contestIds:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { $ref: '#/components/schemas/Id' }
+                minRounds: { type: integer, minimum: 1, default: 3 }
+      responses:
+        '201':
+          description: 已锁定名册与场次
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Resource' }
+        default: { $ref: '#/components/responses/Failure' }
+  /selections/{selectionId}:
+    get:
+      operationId: getSelection
+      summary: 教练查看选拔比较，保留所有原候选人
+      parameters:
+        - $ref: '#/components/parameters/Selection'
+      responses:
+        '200':
+          description: 同一组内逐场计算，存在待核人选时仅供预览
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Selection' }
+        default: { $ref: '#/components/responses/Failure' }
+  /selections/{selectionId}/lineup:
+    get:
+      operationId: compareLineup
+      summary: 教练选取同一批次的三个不同候选人，检查共同覆盖及证据缺口
+      parameters:
+        - $ref: '#/components/parameters/Selection'
+        - name: memberIds
+          in: query
+          required: true
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 3
+            maxItems: 3
+            uniqueItems: true
+            items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: 只使用共同个人赛，题目按统一题号去重
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lineup' }
+              example:
+                covered: 1
+                total: 2
+                unknown: 1
+                excludedContestIds: ['2', '3']
+                problems:
+                  - { problemId: '1', solvedBy: ['1'], unknownFor: ['2', '3'], category: covered_unconfirmed }
+                  - { problemId: '2', solvedBy: [], unknownFor: ['1', '2', '3'], category: unknown }
+        default: { $ref: '#/components/responses/Failure' }
+  /members/{memberId}/accounts:
+    post:
+      operationId: requestBinding
+      summary: 本人发起绑定申请，核验前不会同步或参与评估
+      parameters:
+        - $ref: '#/components/parameters/Member'
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, externalKey]
+              properties:
+                platform: { $ref: '#/components/schemas/PlatformCode' }
+                externalKey: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '201':
+          description: 返回新的待核绑定 ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Resource' }
+        default: { $ref: '#/components/responses/Failure' }
+  /accounts/{accountId}/sync:
+    post:
+      operationId: queueSync
+      summary: 为已核实、启用且支持提交同步的账号排队，重复请求复用当前时间槽的任务
+      description: 从账号记录确定平台。未注册或未启用返回 422 PLATFORM_UNAVAILABLE，能力不支持返回 422 CAPABILITY_UNSUPPORTED
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '202':
+          description: 返回任务 ID，仅绑定者本人或教练可调用
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Resource' }
+        default: { $ref: '#/components/responses/Failure' }
+  /jobs/{jobId}:
+    get:
+      operationId: getJob
+      summary: 请求人或管理员查看任务状态，错误摘要不含平台响应正文
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: 同步状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, attempts]
+                properties:
+                  status: { type: string, enum: [queued, running, done, failed] }
+                  attempts: { type: integer, minimum: 0 }
+                  message: { type: string }
+        default: { $ref: '#/components/responses/Failure' }
+  /imports/preview:
+    post:
+      operationId: previewImport
+      summary: 教练上传已授权成绩的标准 CSV，解析预览期间不覆盖已有结果
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [platform, kind, scopeKey, file]
+              properties:
+                platform: { $ref: '#/components/schemas/PlatformCode' }
+                kind: { $ref: '#/components/schemas/ImportKind' }
+                scopeKey: { type: string, description: 已建场次编号或任务批次编号 }
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: 已存在的同一批次可直接返回其状态。有错误时禁止确认
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+        default: { $ref: '#/components/responses/Failure' }
+  /imports/{batchId}/confirm:
+    post:
+      operationId: confirmImport
+      summary: 教练确认已查看的批次，重新核对数据版本，重复确认返回原批次
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: If-Match
+          in: header
+          required: true
+          description: 预览返回的带引号的 etag，目标已变更时返回 412
+          schema: { type: string }
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        description: 预览显示已有数据将被修改时，必须提交更正理由
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200':
+          description: 原子写入业务事实、审计和重算任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Resource' }
+        default: { $ref: '#/components/responses/Failure' }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: acm_session }
+    csrf: { type: apiKey, in: header, name: X-CSRF-Token }
+  parameters:
+    Member:
+      name: memberId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    Selection:
+      name: selectionId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    From:
+      name: from
+      in: query
+      required: true
+      description: 起始日，含当天
+      schema: { type: string, format: date }
+    Until:
+      name: until
+      in: query
+      required: true
+      description: 结束日，不含当天，须晚于起始日
+      schema: { type: string, format: date }
+  responses:
+    Failure:
+      description: 400 参数错误，401 未登录，403 无权，404 不存在，409 冲突，412 版本变更，422 业务校验失败，429 限流，500 服务异常
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, message, requestId]
+            properties:
+              code: { type: string }
+              message: { type: string }
+              requestId: { type: string }
+  schemas:
+    PlatformCode:
+      type: string
+      pattern: '^[a-z][a-z0-9_]{0,31}$'
+      description: 稳定的平台编码。新操作需在 GET /platforms 中核对能力，历史报告可含停用平台
+    ImportKind:
+      type: string
+      enum: [results, cells, tasks]
+    Platform:
+      type: object
+      required: [code, name, bindAccount, syncSubmissions, syncStandings, importKinds]
+      properties:
+        code: { $ref: '#/components/schemas/PlatformCode' }
+        name: { type: string, minLength: 1 }
+        bindAccount: { type: boolean }
+        syncSubmissions: { type: boolean }
+        syncStandings: { type: boolean }
+        importKinds:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ImportKind' }
+    Id:
+      type: string
+      pattern: '^[1-9][0-9]*$'
+    Resource:
+      type: object
+      required: [id]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+    Percent:
+      type: number
+      nullable: true
+      minimum: 0
+      maximum: 100
+    Count:
+      type: integer
+      minimum: 0
+    Meta:
+      type: object
+      required: [from, until, asOf, ruleVersion, sources]
+      properties:
+        from: { type: string, format: date }
+        until: { type: string, format: date }
+        asOf: { type: string, format: date-time }
+        ruleVersion: { type: string }
+        sources:
+          type: array
+          items:
+            type: object
+            required: [platform, channel, status, note]
+            properties:
+              platform: { $ref: '#/components/schemas/PlatformCode' }
+              channel: { type: string, enum: [api, file, manual] }
+              status: { type: string, enum: [complete, partial, delayed, unavailable] }
+              coveredFrom: { type: string, format: date-time }
+              coveredUntil: { type: string, format: date-time }
+              note: { type: string }
+    Rate:
+      type: object
+      description: eligible 含 unknown，不含 excused。存在待核或分母为零时 pct 为 null
+      required: [met, eligible, unknown, excused, pct]
+      properties:
+        met: { $ref: '#/components/schemas/Count' }
+        eligible: { $ref: '#/components/schemas/Count' }
+        unknown: { $ref: '#/components/schemas/Count' }
+        excused: { $ref: '#/components/schemas/Count' }
+        pct: { $ref: '#/components/schemas/Percent' }
+    Growth:
+      type: object
+      required: [meta, activeDays, firstSolves, topics, upsolve, nextActions]
+      properties:
+        meta: { $ref: '#/components/schemas/Meta' }
+        activeDays: { type: integer, minimum: 0, nullable: true }
+        firstSolves: { type: integer, minimum: 0, nullable: true }
+        topics:
+          type: array
+          items:
+            type: object
+            required: [topic, band, contests, rate]
+            properties:
+              topic: { type: string }
+              band: { type: string, nullable: true }
+              contests: { $ref: '#/components/schemas/Count' }
+              rate: { $ref: '#/components/schemas/Rate' }
+        upsolve: { $ref: '#/components/schemas/Rate' }
+        nextActions: { type: array, items: { type: string } }
+    Assessment:
+      type: object
+      required: [meta, attendance, tasks, upsolve, pending]
+      properties:
+        meta: { $ref: '#/components/schemas/Meta' }
+        attendance: { $ref: '#/components/schemas/Rate' }
+        tasks: { $ref: '#/components/schemas/Rate' }
+        upsolve: { $ref: '#/components/schemas/Rate' }
+        pending:
+          type: array
+          items:
+            type: object
+            required: [kind, id, reason]
+            properties:
+              kind: { type: string, enum: [contest, task] }
+              id: { $ref: '#/components/schemas/Id' }
+              reason: { type: string }
+    Selection:
+      type: object
+      required: [asOf, ruleVersion, provisional, cohortSize, minRounds, contestIds, candidates]
+      properties:
+        asOf: { type: string, format: date-time }
+        ruleVersion: { type: string }
+        provisional: { type: boolean }
+        cohortSize: { $ref: '#/components/schemas/Count' }
+        minRounds: { type: integer, minimum: 1 }
+        contestIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        candidates:
+          type: array
+          items:
+            type: object
+            required: [memberId, status, validRounds, medianPct, q1Pct, rounds]
+            properties:
+              memberId: { $ref: '#/components/schemas/Id' }
+              status: { type: string, enum: [comparable, missing_results, insufficient_rounds, insufficient_peers] }
+              validRounds: { $ref: '#/components/schemas/Count' }
+              medianPct: { $ref: '#/components/schemas/Percent' }
+              q1Pct: { $ref: '#/components/schemas/Percent' }
+              rounds:
+                type: array
+                items:
+                  type: object
+                  required: [contestId, rank, pct]
+                  properties:
+                    contestId: { $ref: '#/components/schemas/Id' }
+                    rank: { type: integer, minimum: 1, nullable: true }
+                    pct: { $ref: '#/components/schemas/Percent' }
+                    reason: { type: string }
+    Lineup:
+      type: object
+      description: covered 计入已确认至少一人做出的题。unknown 仅计无人确认做出且仍有缺失的题
+      required: [covered, total, unknown, problems, excludedContestIds]
+      properties:
+        covered: { $ref: '#/components/schemas/Count' }
+        total: { $ref: '#/components/schemas/Count' }
+        unknown: { $ref: '#/components/schemas/Count' }
+        excludedContestIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        problems:
+          type: array
+          items:
+            type: object
+            required: [problemId, solvedBy, unknownFor, category]
+            properties:
+              problemId: { $ref: '#/components/schemas/Id' }
+              solvedBy: { type: array, items: { $ref: '#/components/schemas/Id' } }
+              unknownFor: { type: array, items: { $ref: '#/components/schemas/Id' } }
+              category:
+                type: string
+                enum: [unique, shared, covered_unconfirmed, uncovered, unknown]
+                description: 依次为独有、多人做出、已覆盖但无法判断是否独有、确认无人做出、缺证
+    Preview:
+      type: object
+      required: [batchId, etag, phase, added, changed, unchanged, changes, issues]
+      properties:
+        batchId: { $ref: '#/components/schemas/Id' }
+        etag: { type: string }
+        phase: { type: string, enum: [preview, rejected, committed] }
+        added: { $ref: '#/components/schemas/Count' }
+        changed: { $ref: '#/components/schemas/Count' }
+        unchanged: { $ref: '#/components/schemas/Count' }
+        changes:
+          type: array
+          description: 将被修改的具体字段，便于逐项确认
+          items:
+            type: object
+            required: [row, field, before, after]
+            properties:
+              row: { type: integer, minimum: 1 }
+              field: { type: string }
+              before: { type: string, nullable: true }
+              after: { type: string, nullable: true }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [row, field, reason]
+            properties:
+              row: { type: integer, minimum: 1 }
+              field: { type: string }
+              reason: { type: string }

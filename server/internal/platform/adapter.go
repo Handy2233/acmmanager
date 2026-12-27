@@ -1,0 +1,64 @@
+// Package platform defines the boundary between OJ clients and training data.
+package platform
+
+import (
+	"context"
+	"time"
+)
+
+type ImportKind string
+
+const (
+	Results ImportKind = "results"
+	Cells   ImportKind = "cells"
+	Tasks   ImportKind = "tasks"
+)
+
+// An adapter supplies only the operations it supports. ImportKinds refers
+// to the shared team CSV templates. A file-only adapter needs no API client.
+type Adapter struct {
+	Code, Name       string
+	NormalizeAccount func(string) (string, error)
+	FetchSubmissions func(ctx context.Context, account, cursor string) (SubmissionPage, error)
+	FetchStandings   func(ctx context.Context, contest string) (Standings, error)
+	ImportKinds      []ImportKind
+}
+
+// Cursor values are private to the adapter. The worker advances the durable
+// checkpoint only after committing all pages of a successful run.
+type SubmissionPage struct {
+	Items      []Submission
+	NextPage   string // empty on the final page
+	Checkpoint string // present on the final page
+}
+
+// Only submissions of the requested individual belong here. The caller adds
+// the platform, account and batch IDs based on the job it dispatched.
+type Submission struct {
+	ExternalID, ProblemKey string
+	SubmittedAt            time.Time
+	Mode, Verdict          string
+	Final                  bool
+}
+
+type Standings struct {
+	Final   bool
+	Entries []Entry
+}
+
+// A team has one entry, even when several accounts are listed.
+// Nil numeric fields mean that the provider did not supply the value.
+type Entry struct {
+	Key                          string
+	Accounts                     []string
+	Team                         bool
+	Rank, Solved, PenaltyMinutes *int
+	Score                        *float64
+	Cells                        []Cell
+}
+
+type Cell struct {
+	Label, Outcome                string
+	Score                         *float64
+	WrongBeforeAC, FirstACSeconds *int
+}

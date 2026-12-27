@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc">
+  <title id="title">ACM 校队训练系统的模块化单体架构</title>
+  <desc id="desc">Vue 工作台只访问校队 API。Go 后台任务集中调用各平台适配器，导入模块核验成绩，训练模块保存已确认的事实，评估模块生成报告。</desc>
+  <defs>
+    <style>
+      text{font-family:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",sans-serif;fill:#142b47}
+      .label{font-size:18px;font-weight:600;fill:#48647b}
+      .head{font-size:32px;font-weight:700}
+      .sub{font-size:22px;font-weight:700}
+      .body{font-size:17px;fill:#385570}
+      .tag{font-size:17px;font-weight:600;fill:#166860}
+      .tile{fill:white;stroke:#cbdce4;stroke-width:1.5}
+      .pipe{stroke:#397384;stroke-width:2.5;fill:none;marker-end:url(#arrow)}
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#397384"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="720" rx="20" fill="#f5f8fb"/>
+  <text x="42" y="61" class="head">ACM 校队训练系统</text>
+  <text x="1236" y="55" text-anchor="end" class="label">目标架构　/　模块独立开发，应用统一部署</text>
+  <rect x="44" y="96" width="1192" height="80" rx="14" class="tile"/>
+  <text x="72" y="145" class="sub">Vue 3 工作台</text>
+  <text x="1206" y="144" text-anchor="end" class="body">训练安排　　　成绩导入　　　个人成长　　　训练考核　　　选拔组队</text>
+  <path class="pipe" d="M640 177V220"/>
+  <text x="664" y="206" class="label">HTTP / JSON</text>
+  <rect x="44" y="227" width="1192" height="320" rx="16" fill="#e4f3f1" stroke="#8dc4bb" stroke-width="1.5"/>
+  <text x="72" y="271" class="sub">Go 后端</text>
+  <text x="1206" y="270" text-anchor="end" class="tag">同一进程　·　HTTP 接口与后台任务按需调用模块</text>
+  <rect class="tile" x="72" y="303" width="240" height="136" rx="12"/>
+  <text x="94" y="342" class="sub">服务端集中采集</text>
+  <text x="94" y="377" class="body">牛客、洛谷、CF、VJudge</text>
+  <text x="94" y="407" class="body">后台任务调用平台适配器</text>
+  <rect class="tile" x="370" y="303" width="240" height="136" rx="12"/>
+  <text x="392" y="342" class="sub">导入与核验</text>
+  <text x="392" y="377" class="body">关联队员、检查重复</text>
+  <text x="392" y="407" class="body">生成单场预览</text>
+  <rect class="tile" x="668" y="303" width="240" height="136" rx="12"/>
+  <text x="690" y="342" class="sub">训练管理</text>
+  <text x="690" y="377" class="body">确认赛果、点名与任务</text>
+  <text x="690" y="407" class="body">维护训练事实</text>
+  <rect class="tile" x="966" y="303" width="240" height="136" rx="12"/>
+  <text x="988" y="342" class="sub">分析与评估</text>
+  <text x="988" y="377" class="body">读取已确认的事实</text>
+  <text x="988" y="407" class="body">计算指标、发布报告</text>
+  <path class="pipe" d="M313 371H362"/>
+  <path class="pipe" d="M611 371H660"/>
+  <path class="pipe" d="M909 371H958"/>
+  <path d="M72 468H1206" stroke="#abcec7"/>
+  <text x="94" y="511" class="tag">身份与名册</text>
+  <text x="212" y="511" class="body">核验账号、权限和人员归属</text>
+  <text x="690" y="511" class="tag">调度与重试</text>
+  <text x="808" y="511" class="body">按平台限制并发，失败任务单独处理</text>
+  <path class="pipe" d="M640 549V585"/>
+  <rect x="44" y="592" width="1192" height="78" rx="14" fill="#172f4e"/>
+  <text x="72" y="640" class="sub" style="fill:#fff">PostgreSQL</text>
+  <text x="1206" y="639" class="body" style="fill:#e7f0fc" text-anchor="end">共用一个数据库，按模块划分写入范围　·　来源批次、训练事实、发布快照</text>
+  <text x="46" y="703" class="body">平台凭证仅保存在服务端。工作台显示同步进度、最近成功时间和待核记录。</text>
+</svg>

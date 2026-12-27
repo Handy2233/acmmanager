@@ -1,0 +1,166 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"runtime/debug"
+	"slices"
+	"strings"
+)
+
+var (
+	ErrUnknown      = errors.New("platform not registered")
+	ErrUnsupported  = errors.New("operation not supported")
+	ErrAdapterPanic = errors.New("adapter panicked")
+	validCode       = regexp.MustCompile("^[a-z][a-z0-9_]{0,31}$")
+)
+
+// Info is the public contract of GET /api/v1/platforms.
+type Info struct {
+	Code            string       `json:"code"`
+	Name            string       `json:"name"`
+	BindAccount     bool         `json:"bindAccount"`
+	SyncSubmissions bool         `json:"syncSubmissions"`
+	SyncStandings   bool         `json:"syncStandings"`
+	ImportKinds     []ImportKind `json:"importKinds"`
+}
+
+// Registry is built once from enabled adapters, then shared by HTTP and workers.
+type Registry struct {
+	modules map[string]Adapter
+	codes   []string
+}
+
+func New(enabled ...Adapter) (*Registry, error) {
+	r := &Registry{modules: make(map[string]Adapter, len(enabled))}
+	for _, a := range enabled {
+		if !validCode.MatchString(a.Code) || strings.TrimSpace(a.Name) == "" {
+			return nil, fmt.Errorf("invalid platform %q", a.Code)
+		}
+		if _, exists := r.modules[a.Code]; exists {
+			return nil, fmt.Errorf("duplicate platform %q", a.Code)
+		}
+		if a.FetchSubmissions != nil && a.NormalizeAccount == nil {
+			return nil, fmt.Errorf("%s needs account binding to sync submissions", a.Code)
+		}
+		if a.NormalizeAccount == nil && a.FetchStandings == nil && len(a.ImportKinds) == 0 {
+			return nil, fmt.Errorf("%s has no capabilities", a.Code)
+		}
+		for i, k := range a.ImportKinds {
+			if (k != Results && k != Cells && k != Tasks) || slices.Contains(a.ImportKinds[:i], k) {
+				return nil, fmt.Errorf("%s: invalid or duplicate import kind %q", a.Code, k)
+			}
+		}
+		a.ImportKinds = slices.Clone(a.ImportKinds)
+		r.modules[a.Code] = a
+		r.codes = append(r.codes, a.Code)
+	}
+	slices.Sort(r.codes)
+	return r, nil
+}
+
+func (r *Registry) List() []Info {
+	out := make([]Info, 0, len(r.codes))
+	for _, code := range r.codes {
+		a := r.modules[code]
+		out = append(out, Info{
+			Code: code, Name: a.Name,
+			BindAccount:     a.NormalizeAccount != nil,
+			SyncSubmissions: a.FetchSubmissions != nil,
+			SyncStandings:   a.FetchStandings != nil,
+			ImportKinds:     append([]ImportKind{}, a.ImportKinds...),
+		})
+	}
+	return out
+}
+
+func (r *Registry) lookup(code string) (Adapter, error) {
+	a, ok := r.modules[code]
+	if !ok {
+		return Adapter{}, fmt.Errorf("%w: %s", ErrUnknown, code)
+	}
+	return a, nil
+}
+
+func (r *Registry) NormalizeAccount(code, raw string) (string, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return "", err
+	}
+	if a.NormalizeAccount == nil {
+		return "", ErrUnsupported
+	}
+	return invoke(code, "normalize", func() (string, error) {
+		return a.NormalizeAccount(raw)
+	})
+}
+
+func (r *Registry) CheckImport(code string, kind ImportKind) error {
+	a, err := r.lookup(code)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(a.ImportKinds, kind) {
+		return ErrUnsupported
+	}
+	return nil
+}
+
+func (r *Registry) Submissions(ctx context.Context, code, account, cursor string) (SubmissionPage, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return SubmissionPage{}, err
+	}
+	if a.FetchSubmissions == nil {
+		return SubmissionPage{}, ErrUnsupported
+	}
+	return fetch(ctx, code, "submissions", func() (SubmissionPage, error) {
+		return a.FetchSubmissions(ctx, account, cursor)
+	})
+}
+
+func (r *Registry) Standings(ctx context.Context, code, contest string) (Standings, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return Standings{}, err
+	}
+	if a.FetchStandings == nil {
+		return Standings{}, ErrUnsupported
+	}
+	return fetch(ctx, code, "standings", func() (Standings, error) {
+		return a.FetchStandings(ctx, contest)
+	})
+}
+
+// Keep calls synchronous. Each client must pass ctx to its network operations.
+// A late response must not advance the checkpoint of a cancelled job.
+func fetch[T any](ctx context.Context, code, operation string, call func() (T, error)) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	value, err := invoke(code, operation, call)
+	if err == nil && ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
+	return value, err
+}
+
+// Contain failures at the adapter boundary. Raw panic values can contain
+// response bodies, so log the stack without forwarding the value.
+func invoke[T any](code, operation string, call func() (T, error)) (value T, err error) {
+	defer func() {
+		if recover() != nil {
+			slog.Error("adapter panic", "platform", code, "operation", operation, "stack", string(debug.Stack()))
+			err = fmt.Errorf("%s.%s: %w", code, operation, ErrAdapterPanic)
+		}
+	}()
+	result, err := call()
+	if err != nil {
+		return value, fmt.Errorf("%s.%s: %w", code, operation, err)
+	}
+	return result, nil
+}

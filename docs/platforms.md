@@ -1,0 +1,89 @@
+# 接入一个新的 OJ
+
+每个 OJ 提供一个 [Go 适配器](../server/internal/platform/adapter.go)。应用启动时用 [platform.New](../server/internal/platform/registry.go) 注册已启用的模块。适配器负责理解平台的账号、分页、判题状态和赛制。导入模块匹配队员并核对批次，训练模块保存已确认的事实，评估模块只读取标准数据。
+
+第一版采用编译时集成、启动时注册。接入新的 API 需要构建并部署一次 Go 服务。只要新平台能转换为现有的个人提交、成绩表或任务结果，前端页面、评估公式和表结构均可复用。
+
+## 1. 按已有数据选择要实现的能力
+
+| 适配器字段 | 目录接口字段 | 约定 |
+|---|---|---|
+| `NormalizeAccount` | `bindAccount` | 规范化账号键。账号是否存在及是否属于申请人需要另行核验 |
+| `FetchSubmissions` | `syncSubmissions` | 输入已核验个人账号和游标，返回个人提交页。必须同时提供账号规范化 |
+| `FetchStandings` | `syncStandings` | 输入平台比赛编号，返回含终榜状态的场次结果。可独立于个人账号同步 |
+| `ImportKinds` | `importKinds` | 允许使用的队内标准 CSV 模板。`results` 为总榜，`cells` 为逐题结果，`tasks` 为任务凭证 |
+
+每个字段都可独立选配，只需要满足上表中的依赖。未实现的回调留空，目录会关闭对应入口。标准 CSV 的列定义见[接入与导入设计](engineering.md#标准成绩导入)。拿到某个平台的授权原始格式后，可以在该平台的适配包内增加转换逻辑。
+
+外部采集统一在 Go 服务端执行，调度器按平台和任务类型选择已注册的回调。服务端分别管理牛客与洛谷的专用账号。账号绑定、远程同步和文件补录是独立能力，支持 CSV 不代表可以远程拉取。见[服务端集中采集](collection.md)。
+
+### 示例 A · 只导入校内 OJ 总榜
+
+下面是应用启动时的装配片段。校内 OJ 可以只有一个能力，完全不依赖远程 API。
+
+```go
+modules := append(adapters.Defaults(), platform.Adapter{
+    Code: "campus_oj",
+    Name: "校内 OJ",
+    ImportKinds: []platform.ImportKind{platform.Results},
+})
+registry, err := platform.New(modules...)
+if err != nil {
+    return err
+}
+httpapi.RegisterPlatforms(authenticatedMux, registry)
+```
+
+该模块允许导入总榜，个人账号绑定、个人提交同步和远程榜单同步均关闭。Go 侧用 `registry.CheckImport("campus_oj", platform.Results)` 校验类型。角色权限、文件内容和场次归属由业务层继续检查。
+
+### 示例 B · 开通个人提交接口后
+
+在 `server/internal/adapters/campus/` 建立客户端，把上面的校内模块替换成以下定义。两种配置使用同一个稳定编码，不能同时注册。`client` 由该平台的包实现，回调签名见[适配器定义](../server/internal/platform/adapter.go)。
+
+```go
+campus := platform.Adapter{
+    Code: "campus_oj",
+    Name: "校内 OJ",
+    NormalizeAccount: client.NormalizeAccount,
+    FetchSubmissions: client.FetchSubmissions,
+    ImportKinds: []platform.ImportKind{platform.Results},
+}
+```
+
+客户端在自己的包内处理 URL、认证、返回字段、游标和重判。每页返回 `SubmissionPage`，中间页带 `NextPage`，最后一页带 `Checkpoint`。游标只存位置，不含鉴权信息。Worker 逐页幂等入库，全部成功后才推进持久游标。相同平台不同账号不得共享游标。遇到限流按平台退避，停止该平台的新任务时保留上次成功范围。
+
+## 2. 前后端和存储边界
+
+```mermaid
+flowchart LR
+    Vue[Vue 账号与导入页面] -->|GET /platforms| API[Go HTTP API]
+    API --> Registry[只读注册表]
+    API -->|请求同步| Worker[Go 后台任务]
+    Worker --> Registry
+    Registry --> A[提交适配器]
+    Registry --> B[榜单适配器]
+    A --> Ingest[服务端校验与写入]
+    B --> Ingest
+    API -->|教练补录| Ingest
+    Ingest --> DB[(PostgreSQL)]
+    DB --> Metrics[成长 / 考核 / 选拔]
+```
+
+- **初始化**。应用在启动配置中选择模块，构造一次注册表，HTTP 和 Worker 使用一致的配置。编码规则为 `^[a-z][a-z0-9_]{0,31}$`，重复或非法注册会报错。数据库连接初始化后，应用按 `registry.List()` 执行下方语句，成功后再接收写请求。停用平台时从启用列表移除，保留历史行，编码不可复用于其他平台。
+- **Vue**。通过 [GET /api/v1/platforms](../api/openapi.yaml) 读取目录。账号选择器取 `bindAccount` 为真的平台，手动同步按钮检查 `syncSubmissions`。教练导入页按 `importKinds` 列出模板。查询历史数据时，即使原平台停用也显示原平台名或编码。
+- **服务端**。从已核验账号或场次记录确定平台。创建任务、执行任务、预览与确认时都要核对对应能力。未启用或未注册的模块返回 `422 PLATFORM_UNAVAILABLE`，不支持的操作返回 `422 CAPABILITY_UNSUPPORTED`。账号归属和角色权限单独校验。客户端不能指定任意请求 URL。
+- **数据**。`oj_platform` 保留稳定编码和显示名。`source_batch.platform` 记录数据所属平台，`channel` 区分 `api`、`file`、`manual`。文件上传由服务端确定为 `file`。同一平台可以同时提供文件和 API。账号、题号、提交号及批次按平台隔离。队内场次使用 `local`。手工录入外站比赛时仍填写原比赛平台，渠道为 `manual`。
+- **评估**。只读取规范化后的事实。没有稳定题号的记录先待核。没有逐题成绩的总榜可以用于同场排名，不能推断专题通过率。若要增加全新数据类型，例如代码评审记录，需要单独扩展数据契约、存储和指标。
+
+```sql
+INSERT INTO oj_platform (code, display_name) VALUES ($1, $2)
+ON CONFLICT (code) DO UPDATE SET display_name = excluded.display_name;
+```
+
+## 3. 版本与验证
+
+[OpenAPI 0.2](../api/openapi.yaml) 将原来固定的平台枚举改为平台编码。导入请求中的 `source` 改为 `platform`，报告的 `sources[]` 由单一 `source` 改成 `platform` 和 `channel`。本项目仍处于设计阶段，[表结构](../db/schema.sql) 是新建数据库基线。若已按旧版建库，需先迁移原来源字段并回填平台，再建立复合外键。
+
+- **已实现**。平台注册、默认账号键规范化、模板能力检查、同步回调分发、平台目录 HTTP 处理器及测试。目录处理器需要挂载到应用的已登录路由。
+- **待接入**。启动配置与数据库目录持久化、真实客户端、统一 CSV 解析、任务执行、身份核验和 Vue 页面。默认模块尚未连接远程 API，不会声明自动同步。
+- **验证方式**。在 `server/` 运行 `go build ./...` 检查编译。在空白数据库按 [README](../README.md) 初始化表和查询。新平台联调时，验证不同平台可以复用外部标识，且账号与批次不能跨平台混用。
