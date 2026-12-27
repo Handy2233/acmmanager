@@ -15,7 +15,9 @@
 
 共享一个 PostgreSQL 实例。表的写入由所属模块负责，跨模块查询使用稳定的读模型。需要原子提交时，由应用层编排同一事务内的模块操作。Vue 按训练、成长、考核、选拔划分页面和请求，各页面只依赖公开 API，避免把所有状态放进同一个全局对象。
 
-### 已实现的协作示例
+### 成绩预览与回放
+
+教练选择同步榜单后，HTTP 接口返回作业编号。[调度模块](../server/internal/syncer/worker.go)根据比赛查找平台和外部编号，请求终榜，检查作业租约和参赛名单，然后调用 [PreviewStandings](../server/internal/contests/preview.go)。排队和执行时都检查权限。自动同步和教练上传的文件共用预览校验与确认逻辑。
 
 [PrepareStandings](../server/internal/ingestion/standings.go) 接收榜单快照和队员查找函数。它一次读取输入，依次匹配名册、去重和校验，返回结构化的单场预览。名册可以来自 [ReadRoster](../server/internal/ingestion/roster.go)，也可以由应用预先从数据库加载并提供查询函数。后续训练模块可直接使用预览中的行。需要导出时才调用 `WriteCSV`。
 
@@ -29,7 +31,7 @@ if err != nil {
 
 外部采集走[服务端集中采集流程](collection.md)。后台任务调用平台注册表，前端只请求校队服务。以上函数负责已有 JSONL 个人榜单的预览，命令行工具可用于核对历史批次。远程适配器直接返回 Go 结构体，在线服务不依赖这些工具。
 
-### 教练补录历史成绩的目标流程
+### 教练补录历史成绩
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +41,6 @@ sequenceDiagram
     participant I as 导入模块
     participant T as 训练模块
     participant DB as PostgreSQL
-    participant W as 后台任务
     Coach->>Vue: 选择已建的个人赛与成绩表
     Vue->>API: POST /imports/preview
     API->>I: 传入文件和目标场次
@@ -50,69 +51,71 @@ sequenceDiagram
     Vue->>API: POST /imports/{batchId}/confirm + If-Match
     API->>I: 核对批次、权限和版本
     I->>T: 提交已确认的标准成绩
-    T->>DB: 同一事务写入赛果、审计和重算任务
+    T->>DB: 同一事务写入赛果、批次和审计
     API-->>Vue: 返回已确认批次
-    W->>DB: 领取任务，核对受影响的任务与证据
     Vue->>API: 重新查询成长、考核或选拔
     API->>DB: 读取视图、待核项和最近一次成功时间
     API-->>Vue: 数值、样本量、来源和缺失原因
 ```
 
-### 建议的代码目录
-
-以下为开发阶段的目录约定。当前已实现平台注册与目录、个人榜单预览和 Go 命令行入口。
+### 代码目录
 
 ```text
 api/openapi.yaml              HTTP 契约
-db/                           基线 DDL 与读模型
+db/                           基线 DDL、读模型与顺序迁移
 server/
-  cmd/acm/                    计划装配 Go 应用，启动 API 与后台任务
-  cmd/acm-roster/             可选的名册匹配入口
-  cmd/acm-dedupe/             可选的去重入口
-  cmd/acm-results/            可选的 CSV 导出入口
+  cmd/acm/                    启动服务、迁移、创建初始账号
+  cmd/acm-roster/             关联名册
+  cmd/acm-dedupe/             去重
+  cmd/acm-results/            转换标准 CSV
   internal/
     snapshot/                 共享 JSONL 记录契约
-    identity/                 校内身份、队员、账号核验与权限
-    platform/                 平台能力、标准数据类型和只读注册表
-    adapters/                 默认模块和平台专属实现
-      codeforces/             计划接入的公开 API 客户端和响应映射
-    ingestion/                名册匹配、去重、预览和格式转换
-      sheets/                 所有平台共用的队内标准模板
-    training/                 题目映射、场次、终榜、出勤、任务和小结
-    evaluation/               成长、考核、选拔、快照与修订
-    jobs/                     调度、租约、失败重试
-    httpapi/                  生成的接口类型、路由和错误映射
-    store/                    pgx 连接池、SQL 查询及事务
-web/
-  src/
-    api/                      生成的 OpenAPI 类型与 fetch 封装
-    features/                 growth、assessment、selection、training、imports
-    components/               指标、来源提示、证据抽屉、空状态
-    router/                   登录态与页面入口
+    identity/                 本地会话、队员与平台账号
+    platform/                 能力声明与只读注册表
+    adapters/                 平台配置及专属实现
+      codeforces/             公开提交、赛程与终榜
+      nowcoder/               牛客赛程与赛时总榜
+    ingestion/                历史榜单核对与转换
+    contests/                 个人赛、点名、CSV 导入、预览与终榜
+    problem/                  平台题号与统一题目映射
+    training/                 练习、补题、凭证与小结
+    evaluation/               成长、考核与全队概览
+    selection/                选拔试算与三人覆盖
+    reports/                  报告、异议与审计摘要
+    syncer/                   后台调度、任务租约与重试
+    httpapi/                  同源静态站点、路由和平台目录
+    httpx/                    请求身份、响应、错误和审计
+    store/                    pgx 连接池与迁移管理
+web/src/
+  api/                        身份状态和 HTTP 客户端
+  features/                   各业务页面与私有组件
+  components/                 复用组件
+  shared/                     格式化、请求状态与导航辅助
+  router.ts                   路由和角色元数据
 ```
 
 ### 故障影响范围
 
 平台回调返回错误时丢弃本次不完整数据。[注册表](../server/internal/platform/registry.go)在调用边界捕获同一 goroutine 内的适配器 panic，并将其转成带平台与操作名的错误。已取消的请求不会启动采集，取消后迟到的结果也不会用于推进游标。每个导入批次使用自己的[去重状态](../server/internal/ingestion/dedupe.go)，冲突不会留下半份预览。
 
-进程内模块仍共享内存与数据库。超时依赖客户端遵守 context，注册表无法中断忽略取消信号的代码，也无法隔离进程崩溃。后续给各平台设置独立的时间和并发上限。若后台采集持续占用内存或影响 API 可用性，可将采集任务单独部署为服务端 Worker。
+进程内模块仍共享内存与数据库。超时依赖客户端遵守 context，注册表无法中断忽略取消信号的代码，也无法隔离进程崩溃。后台作业逐平台串行执行，客户端单独限制请求频率。若后台采集持续占用内存或影响 API 可用性，可将采集任务单独部署为服务端 Worker。
 
 ## 2. Vue 信息架构
 
-建议以 [Vue 3 + TypeScript + Vite](https://vuejs.org/guide/typescript/overview.html) 单页应用起步。工作台进入后按角色选择默认页面。图表按路由加载。手机优先保证查看个人周报、记录卡点和申请更正，教练端批量操作以桌面为主。
+工作台使用 Vue 3、TypeScript、Vite 和 Vue Router 的 Hash 路由。队员与教练登录后进入相应的总览，管理员进入成员管理。权限由后端逐项检查。
 
 | 路由 | 首屏 | 主要交互 |
 |---|---|---|
-| `/me`、`/members/:id/growth` | 下个到期任务、活跃日历、专题表现和来源覆盖 | 切换完整周或 28 天，展开每道题和复盘，记录训练小结 |
-| `/members/:id/assessment` | 出勤、到期任务、已豁免、待核 | 查看场次、截止时间和凭证，提交更正理由 |
-| `/training/:id` | 应到名册、点名、个人榜、单题结果 | 按队内编号匹配，核实请假，指定补题和截止日 |
-| `/selections/:id` | 指定场次、可比人数、缺场列表、逐场分数 | 勾选三人查看重叠题和独有题，登记试训与选择理由 |
-| `/imports` | 来源状态、导入历史、失败原因 | 选择场次及数据类型、预览差异、纠错后确认 |
-| `/settings/accounts` | 平台账号、核验状态和最后同步 | 申请绑定、暂停同步、请求重新核验 |
+| `/overview` | 首解趋势、待办、近期比赛 | 切换时间范围，查看指标解释 |
+| `/contests`、`/contests/:id` | 赛程、应到名册、总榜和逐题成绩 | 创建、点名、同步、导入、定榜、布置补题 |
+| `/training` | 任务、补题与小结 | 上传完成说明，复核证据，访问原题 |
+| `/evaluation` | 成长、专题、出勤和任务统计 | 教练切换队员，复核来源，发布个人报告 |
+| `/selections` | 指定场次、可比人数、缺场列表、逐场分数 | 勾选三人查看覆盖情况，发布试算快照 |
+| `/reports`、`/reports/:id` | 报告、待处理更正及教练审计摘要 | 查阅历史，提出或处理更正申请 |
+| `/members`、`/accounts` | 登录身份、平台账号和核验状态 | 添加成员、重置密码、绑定、核验、同步或停用 |
 
-- 使用 Vue Router 保存时间区间和筛选条件，TanStack Query for Vue 管理请求、缓存和失效。数据键包括当前登录主体、队员、区间、规则版本。登出清空缓存。首版只把会话和跨页的未提交编辑放入共享状态。
-- Element Plus 负责表格、表单和导入步骤。ECharts 展示本人的时间序列和专题矩阵。多平台难度分开显示。指标旁保留分子、分母、最近同步时间。未知显示“待核”，无任务显示“无样本”，已核实的零显示数字 0。
-- 使用 `openapi-typescript` 生成类型，集中处理超时、会话过期、权限错误和请求编号。Go 侧可用 `oapi-codegen` 生成类型及接口。编译检查契约，公式只保留在后端。导入完成后刷新涉及的场次、成员及选拔，后台任务尚未完成时标注“更新中”。
+- 使用 Vue 组合式函数管理请求状态。用 CSS 变量切换主题，SVG 绘制趋势图，Lucide 提供图标。表格和输入组件按场次、队员和核验流程复用。
+- [API 客户端](../web/src/api/client.ts)统一处理超时、登录过期、CSRF 与错误编号。与 [OpenAPI](../api/openapi.yaml) 核对请求和响应。公式保留在后端，前端展示分子、分母、来源和缺失原因。
 
 ## 3. 数据模型和写入原则
 
@@ -127,34 +130,28 @@ web/
 | 选拔 | `selection → selection_member / selection_round` | 固定候选人和场次。数据库禁止团队赛，应用拒绝虚拟赛和重复使用同一场 |
 | 来源与修订 | `source_batch`、`audit_event`、`job`、`report_snapshot` | 事实可更正，审计和正式快照只追加。批次限定来源、业务范围和内容版本 |
 
-**查询和发布。** [统计 SQL](../db/metrics.sql) 中，`practice_day` 和 `first_observed_solve` 用于个人成长，`solo_topic_opportunity` 用于逐题证据，`assessment_counts` 返回到期计数，`selection_summary` 比较同场有效记录，`lineup_coverage` 对三人逐题计算覆盖。题单核对完整后才设置 `problem_list_verified`。题单不全的场次仍可用于有正式名次的选拔。
+**查询和发布。** [统计 SQL](../db/metrics.sql) 中，`practice_day` 和 `first_observed_solve` 用于个人成长，`solo_topic_opportunity` 用于逐题证据，`assessment_counts` 返回到期计数，`selection_summary` 比较同场有效记录，`lineup_coverage` 对三人逐题计算覆盖。题单核对完整后才设置 `problem_list_verified`。题单不全的场次仍可凭有效个人名次参与同场选拔。牛客使用包含正式和打星参赛者的赛时总榜。
 
 日常查询直接读视图。发布时采用同一事务的一致性快照，固化最小证据、映射、人数、缺失项、规则参数和输出结果。历史查看直接返回发布值。变更后重新复核发布，保留旧版。
 
-**写入幂等。** 同步依靠平台和外部提交 ID，批量成绩依靠场次和参赛单位，补题依靠人、场次和题号。禁止按姓名、题目标题或同一天进行模糊去重。在同一事务中写事实、审计和待重算任务，避免入库后漏算。线上数据库角色只给审计表和快照表追加与必要的查询权限。
+**写入幂等。** 同步依靠平台和外部提交 ID，批量成绩依靠场次和参赛单位，补题依靠人、场次和题号。禁止按姓名、题目标题或同一天进行模糊去重。同一事务写入训练事实、来源批次和审计。实时统计读取视图与查询，历史报告以追加新版本的方式修订。
 
 ## 4. 平台适配与调度
 
-遵循[平台接入规范](platforms.md)。每个适配器只实现有条件支持的能力。前端从平台目录读取能力，服务端对所有请求和任务再次校验。按平台分配限流器、重试队列与超时预算，避免一个平台的故障占满全部采集资源。以下为首版接入计划。
+遵循[平台接入规范](platforms.md)。每个适配器只实现有条件支持的能力。前端从平台目录读取能力，服务端对所有请求和任务再次校验。按平台分配限流器、重试队列与超时预算，避免一个平台的故障占满全部采集资源。以下为服务端实现。
 
 ### Codeforces
 
-仅给经过核验、同意同步且仍启用的个人账号建任务。首版只接公开接口，由一个 Worker 负责对外请求。参考[官方频率说明](https://codeforces.com/apiHelp)、[方法列表](https://codeforces.com/apiHelp/methods)和[对象定义](https://codeforces.com/apiHelp/objects)。
+[实现与操作说明](codeforces.md)涵盖两类公开 API。教练核验账号归属后，仍然启用的绑定才能发起同步。所有 Codeforces 请求共享每进程 2.5 秒的最小间隔。100 个账号各取一页至少需要约 250 秒，分页与重试还需额外时间。
 
 | 方法 | 使用方式 |
 |---|---|
-| `user.info` | 检查 handle 是否存在。存在不等于本人拥有，仍需队内核验 |
-| `user.status` | 以 `from=1` 开始按提交 ID 倒序分页。仅接收已匹配单人身份，区分练习、虚拟、正式和非正式。团队、管理者和幽灵记录排除 |
-| `problemset.problems` | 按需更新原始难度和标签。保留未评级状态，不填 0 分 |
-| `contest.standings` | 公开常规赛使用匿名 GET，仅传 `contestId`，按场次复用完整官方榜，在本地筛选队员并丢弃无关人员。Gym 和 mashup 另有授权要求，首版走授权文件 |
-| `user.rating` | 可选扩展，另存平台内变化历史。首版核心指标不依赖 Rating |
+| `user.status` | 从最新一页开始按提交 ID 倒序分页，区分练习、虚拟、正式和非正式。保留返回的原始难度和标签。排除团队、管理者和幽灵记录 |
+| `contest.standings` | 使用匿名 GET，仅传 `contestId`，在本地匹配正式个人参赛者。Gym 与自定义赛走授权文件 |
 
-**同步流程**
+每轮读取到旧游标后再重叠一页。按平台和提交号幂等写入，整轮成功后才推进游标。每七天回查历史记录。缺失判题状态、测试中、只通过预测试时不计最终 AC。比赛结束且榜单解封后才提供终榜预览。
 
-1. 初次回填按账号分批进行，记录连续覆盖范围。建议增量每 30 分钟一次并错开调度。官方上限为每两秒一次，首版所有 CF 作业共享 2.5 秒间隔。若 100 个账号各请求一页，理想条件约需 250 秒，另需给分页、补查和失败重试留余量。
-2. 从最新一页开始，记住本轮最大提交 ID，向后读到旧游标并额外重叠一页。翻页时允许出现重复，逐页按外部 ID 幂等更新。完整成功后才前移游标。新增提交留给下轮。对重叠页、待判项和近期已结束场次再次核实。定期按账号轮流回查较老记录，支持指定历史区间重算。
-3. HTTP 成功仍检查 JSON 的 `status`。遇到 `FAILED`、限流或临时故障，保留上次成功范围，退避重试并加入抖动。账号不存在或权限不足进入人工处理。缺失 verdict、测试中、仅通过样例或预测试或比赛仍封榜时不发布最终结论。比赛结束且榜单解封后再核实。
-4. 重判可能增加或撤销 AC。重算涉及的“队员 × 统一题号”全部历史的首解、相关任务和受影响周次。对已发布考核和选拔发起复核，不能静默覆盖。适配器将个人提交转换为统一记录后写入 `submission`。榜单按 `result` 写。
+遇到限流或临时故障时退避重试。账号不存在或权限不足时由教练核查。重判可能增加或撤销 AC，实时查询按新事实重算。教练应复核受影响的任务和已发布考核，修订时保留原报告。
 
 ### 标准成绩导入
 
@@ -162,17 +159,17 @@ web/
 
 | 导入类型 | 标准列 | 用途 |
 |---|---|---|
-| `results` | `entry_key,member_code,rank_no,solved,score,penalty_minutes` | 一行一个参赛单位。个人须匹配唯一队员，团队只用队伍编号并另核对阵容 |
+| `results` | `entry_key,member_code,rank_no,solved,score,penalty_minutes` | 一行一名参赛者。须匹配本场唯一在册队员，首版工作台只支持个人赛 |
 | `cells` | `entry_key,label,outcome,score,wrong_before_ac,first_ac_seconds` | 一行一个场内题目结果。先建题目表，未知项留空，明确未尝试才写 untried |
 | `tasks` | `task_id,member_code,decision,evidence_ref` | 一行一个已布置的任务。只有可核实的按期完成证据才允许写 on_time |
 
-预览时校验 UTF-8、表头、大小、行数、枚举、重复键和账号映射。文件限定为 CSV，例如 5 MiB、2 万行的可配上限。拒绝未经授权的来源、混合赛制和跨成员任务。不保存平台原文件，不执行单元格公式。参考 [OWASP 文件上传指引](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)。
+预览时校验 UTF-8、表头、大小、行数、枚举、重复键和账号映射。文件限定为 CSV，上限为 5 MiB、2 万行。拒绝未经授权的来源、混合赛制和跨成员任务。不保存平台原文件，不执行单元格公式。参考 [OWASP 文件上传指引](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)。
 
-`source_batch.scope_key` 包含数据类型和场次或任务范围。预览标识结合规范化内容、解析规则与映射版本。ETag 再纳入目标数据版本。确认时锁住该范围并重新校验。若已确认，直接返回原批次。若预览后目标已变化，返回 412 重新预览。更正已有成绩需要明确展示变更和理由。文件中没有出现的成员不做删除或补零。提交后清空暂存行，过期预览定时清理。
+`source_batch.scope_key` 包含数据类型和场次或任务范围。预览标识结合规范化内容、解析规则与映射版本。ETag 再纳入目标数据版本。确认时锁住该范围并重新校验。若已确认，直接返回原批次。若预览后目标已变化，返回 412 重新预览。更正已有成绩需要明确展示变更和理由。文件中没有出现的成员不做删除或补零。提交后清空暂存行。
 
 ### 后台任务
 
-任务类型可从 `sync_account`、`refresh_contest`、`reconcile_tasks`、`rebuild_report` 开始。唯一键使用对象加调度时间槽或输入版本。短事务以 [`FOR UPDATE SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html) 领取任务，递增 attempts 并设置租约，立即提交。远端请求在事务之外。超时回收并重试。写结果时核对当前租约和 attempts，防止过期执行者晚写。用完重试次数的任务进入失败列表。多个进程部署时仍只保留一个 CF 采集执行者，或共用全局限流。
+任务类型为 `sync_account` 和 `refresh_contest`。唯一键使用对象加调度时间槽或输入版本。短事务以 [`FOR UPDATE SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html) 领取任务，递增 attempts 并设置租约，立即提交。远端请求在事务之外。超时回收并重试。写结果时核对当前租约和 attempts，防止过期执行者晚写。用完重试次数的任务进入失败列表。多个进程部署时仍只保留一个 CF 采集执行者，或共用全局限流。
 
 ## 5. 权限、部署与验收
 
@@ -180,11 +177,11 @@ web/
 |---|---|---|
 | 队员 | 本人的绑定、报告、小结、更正申请 | 无法查询他人训练明细和选拔草稿，无法审核自己的证据 |
 | 教练 | 核验队员、管理训练赛、复核、选拔、发布 | 变更成绩和名单均留审计，导入只限有权限的场次 |
-| 系统管理员 | 账号管理、作业状态、故障重试、备份 | 不自动取得教练的发布和成绩修改权限 |
+| 系统管理员 | 账号管理、查询作业状态 | 不自动取得教练的发布和成绩修改权限 |
 
-优先接入学校已有的统一身份认证。若不可用，可采用邀请注册。设计采用同源安全会话 Cookie、写请求的 CSRF 校验。每次请求校验角色及目标记录归属，包含批量、导出和后台作业。账号解绑停止同步，按学校留存要求处理历史与备份。日志仅保留请求编号、对象编号和错误摘要。[OWASP 授权指引](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
+采用本地队内编号与密码，从工作台创建账号或重置密码后强制改密。命令行创建的初始账号使用创建时指定的密码。口令使用 Argon2id 和独立随机盐。同源会话使用 HttpOnly Cookie，写请求校验 CSRF 令牌与请求来源。归档成员时撤销会话并停用平台绑定，恢复成员后需重新申请并核验平台账号。应用日志不记录密码或平台响应正文。参见 [OWASP 授权指引](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)和[口令存储指引](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。
 
-初期用 Docker Compose 管理反向代理、Go 应用和 PostgreSQL，仅开放 HTTPS。数据库使用持久卷，定时异机备份并演练恢复。监控账号最近成功时间、同步延迟、队列中最老任务、未匹配行数与 API 响应时间。同步故障只影响新鲜度，页面保留历史结果。出现可测的读写竞争后先分开 API 与 Worker。聚合查询成为瓶颈时，再加按日汇总或物化视图。
+[Compose 部署](deployment.md)包含 Go 应用和 PostgreSQL，同机反向代理负责 HTTPS。数据库使用持久卷，定时异机备份并演练恢复。监控账号最近成功时间、同步延迟、队列中最老任务、未匹配行数与 API 响应时间。出现可测的读写竞争后再考虑独立部署 Worker。
 
 **上线验收重点**
 

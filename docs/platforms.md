@@ -11,18 +11,19 @@
 | `NormalizeAccount` | `bindAccount` | 规范化账号键。账号是否存在及是否属于申请人需要另行核验 |
 | `FetchSubmissions` | `syncSubmissions` | 输入已核验个人账号和游标，返回个人提交页。必须同时提供账号规范化 |
 | `FetchStandings` | `syncStandings` | 输入平台比赛编号，返回含终榜状态的场次结果。可独立于个人账号同步 |
+| `DescribeContest` | 随 `syncStandings` 使用 | 可选的轻量赛程查询。未配置时从榜单中取元数据，接口只返回赛程与题目，剔除参赛者 |
 | `ImportKinds` | `importKinds` | 允许使用的队内标准 CSV 模板。`results` 为总榜，`cells` 为逐题结果，`tasks` 为任务凭证 |
 
 每个字段都可独立选配，只需要满足上表中的依赖。未实现的回调留空，目录会关闭对应入口。标准 CSV 的列定义见[接入与导入设计](engineering.md#标准成绩导入)。拿到某个平台的授权原始格式后，可以在该平台的适配包内增加转换逻辑。
 
-外部采集统一在 Go 服务端执行，调度器按平台和任务类型选择已注册的回调。服务端分别管理牛客与洛谷的专用账号。账号绑定、远程同步和文件补录是独立能力，支持 CSV 不代表可以远程拉取。见[服务端集中采集](collection.md)。
+外部采集统一在 Go 服务端执行，调度器按平台和任务类型选择已注册的回调。账号绑定、远程同步和文件补录是独立能力，支持 CSV 不代表可以远程拉取。见[服务端集中采集](collection.md)。
 
 ### 示例 A · 只导入校内 OJ 总榜
 
 下面是应用启动时的装配片段。校内 OJ 可以只有一个能力，完全不依赖远程 API。
 
 ```go
-modules := append(adapters.Defaults(), platform.Adapter{
+modules := append(adapters.Modules(config), platform.Adapter{
     Code: "campus_oj",
     Name: "校内 OJ",
     ImportKinds: []platform.ImportKind{platform.Results},
@@ -69,7 +70,7 @@ flowchart LR
     DB --> Metrics[成长 / 考核 / 选拔]
 ```
 
-- **初始化**。应用在启动配置中选择模块，构造一次注册表，HTTP 和 Worker 使用一致的配置。编码规则为 `^[a-z][a-z0-9_]{0,31}$`，重复或非法注册会报错。数据库连接初始化后，应用按 `registry.List()` 执行下方语句，成功后再接收写请求。停用平台时从启用列表移除，保留历史行，编码不可复用于其他平台。
+- **初始化**。应用在启动配置中选择模块，构造一次注册表，HTTP 和 Worker 使用一致的配置。编码规则为 `^[a-z][a-z0-9_]{0,31}$`，重复或非法注册会报错。新平台接入后执行 `acm migrate`，按 `registry.List()` 更新数据库目录。停用平台时从启用列表移除，保留历史行，编码不可复用于其他平台。
 - **Vue**。通过 [GET /api/v1/platforms](../api/openapi.yaml) 读取目录。账号选择器取 `bindAccount` 为真的平台，手动同步按钮检查 `syncSubmissions`。教练导入页按 `importKinds` 列出模板。查询历史数据时，即使原平台停用也显示原平台名或编码。
 - **服务端**。从已核验账号或场次记录确定平台。创建任务、执行任务、预览与确认时都要核对对应能力。未启用或未注册的模块返回 `422 PLATFORM_UNAVAILABLE`，不支持的操作返回 `422 CAPABILITY_UNSUPPORTED`。账号归属和角色权限单独校验。客户端不能指定任意请求 URL。
 - **数据**。`oj_platform` 保留稳定编码和显示名。`source_batch.platform` 记录数据所属平台，`channel` 区分 `api`、`file`、`manual`。文件上传由服务端确定为 `file`。同一平台可以同时提供文件和 API。账号、题号、提交号及批次按平台隔离。队内场次使用 `local`。手工录入外站比赛时仍填写原比赛平台，渠道为 `manual`。
@@ -82,8 +83,8 @@ ON CONFLICT (code) DO UPDATE SET display_name = excluded.display_name;
 
 ## 3. 版本与验证
 
-[OpenAPI 0.2](../api/openapi.yaml) 将原来固定的平台枚举改为平台编码。导入请求中的 `source` 改为 `platform`，报告的 `sources[]` 由单一 `source` 改成 `platform` 和 `channel`。本项目仍处于设计阶段，[表结构](../db/schema.sql) 是新建数据库基线。若已按旧版建库，需先迁移原来源字段并回填平台，再建立复合外键。
+[OpenAPI](../api/openapi.yaml) 描述全部在线入口。正式启动时通过 [adapters.Modules](../server/internal/adapters/defaults.go) 加载配置。`adapters.Defaults()` 仅保留账号规范化与文件导入，用于无需远端访问的场合。开启与关闭每个来源的远程能力后，都要分别检查平台目录和相应按钮。
 
-- **已实现**。平台注册、默认账号键规范化、模板能力检查、同步回调分发、平台目录 HTTP 处理器及测试。目录处理器需要挂载到应用的已登录路由。
-- **待接入**。启动配置与数据库目录持久化、真实客户端、统一 CSV 解析、任务执行、身份核验和 Vue 页面。默认模块尚未连接远程 API，不会声明自动同步。
-- **验证方式**。在 `server/` 运行 `go build ./...` 检查编译。在空白数据库按 [README](../README.md) 初始化表和查询。新平台联调时，验证不同平台可以复用外部标识，且账号与批次不能跨平台混用。
+- 在 `server/` 运行 `go build ./...`。在独立数据库按 [README](../README.md) 初始化服务，验证不同平台可以复用外部标识，且账号与批次不能跨平台混用。
+- 远程榜单中的 `Final` 表示终测和解封状态。`Limited` 标识不完整的可见范围，`Subset` 表示主动选择了部分人群。两者不能作为全量榜单核对未命中记录。通过 `Notice` 解释适用范围，禁止把原始响应或凭证放进提示。
+- 新客户端须把请求上下文传给外部调用。使用稳定、无敏感字段的错误摘要，可通过 `SyncFailure() (message string, retry bool)` 声明重试策略。参考 [Codeforces](../server/internal/adapters/codeforces/client.go) 与 [牛客](../server/internal/adapters/nowcoder/client.go)。
