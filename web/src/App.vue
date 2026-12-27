@@ -72,6 +72,7 @@ watch(user, (next, previous) => {
   // Refresh only after explicit session changes. No identifiers, cookies or
   // CSRF tokens are shared between tabs.
   if (ready.value && next?.id !== previous?.id) tabs?.postMessage('session-changed')
+  if (next) notification.value = ''
 })
 const navigation = computed(() => router.getRoutes().filter(item => {
   if (!user.value || !item.meta.title || !item.meta.roles?.includes(user.value.role)) return false
@@ -101,8 +102,8 @@ watch([user, () => route.fullPath, ready], () => {
     <header>
       <div class="container bar">
         <RouterLink class="brand" :to="homeFor(user.role)"><img src="/mark.svg" width="34" height="34" alt="">ACM Manager</RouterLink>
-        <nav v-if="navigation.length" aria-label="主导航">
-          <RouterLink v-for="item in navigation" :key="item.path" :to="item.path">{{ item.meta.title }}</RouterLink>
+        <nav v-if="navigation.length" :class="{multi: navigation.length > 5}" aria-label="主导航">
+          <RouterLink v-for="item in navigation" :key="item.path" :to="item.path" :class="{section:route.path.startsWith(item.path + '/')}">{{ item.meta.title }}</RouterLink>
         </nav>
         <div class="tools">
           <button class="icon-button" :aria-label="dark ? '切换到浅色' : '切换到深色'" :title="dark ? '切换到浅色' : '切换到深色'" @click="switchTheme">
@@ -148,8 +149,8 @@ header { background: var(--header); border-bottom: 1px solid var(--line) }
 nav { align-items: stretch; align-self: stretch; gap: 27px; color: var(--secondary); font-weight: 500; min-width: 0; overflow-x: auto; scrollbar-width: thin }
 nav a { display: flex; align-items:center; position: relative; white-space: nowrap; transition: color .15s }
 nav a:hover { color: var(--chart) }
-nav .router-link-active { color: var(--green); font-weight: 650 }
-nav .router-link-active::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: var(--chart); border-radius: 3px 3px 0 0 }
+nav .router-link-active, nav .section { color: var(--green); font-weight: 650 }
+nav .router-link-active::after, nav .section::after { content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; background: var(--chart); border-radius: 3px 3px 0 0 }
 nav a:focus-visible { outline-offset: -3px }
 .tools { margin-left: auto; gap: 15px; flex: none }
 .tools svg { width: 20px; height: 20px }
@@ -167,7 +168,7 @@ nav a:focus-visible { outline-offset: -3px }
 footer { justify-content: space-between; padding: 21px 1px 28px; font-size: 12px; color: var(--muted) }
 @media (max-width: 1160px) {
   .bar { gap: 28px }
-  nav { gap: 20px }
+  nav { gap: 16px }
   .tools { gap: 11px }
   .profile-trigger strong { max-width: 65px }
 }
@@ -184,7 +185,10 @@ footer { justify-content: space-between; padding: 21px 1px 28px; font-size: 12px
   .profile-trigger strong, .separator { display: none }
   .profile-trigger { gap: 4px }
   .avatar { width: 31px; height: 31px }
-  nav { gap: 19px; font-size: 13px; margin-top: 5px; height: 44px }
+  nav { gap: 6px; justify-content: space-between; font-size: 13px; margin-top: 5px; height: 44px }
+  nav.multi { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); height: auto; gap: 0 }
+  nav.multi a { justify-content: center; min-height: 38px }
+  nav.multi .router-link-active::after, nav.multi .section::after { left: 18%; right: 18% }
   footer { font-size: 11px }
 }
 </style>

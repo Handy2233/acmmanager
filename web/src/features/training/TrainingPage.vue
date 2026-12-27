@@ -141,7 +141,7 @@ watch([data, () => route.query], ([records,q]) => {
           <thead><tr><th>题目</th><th v-if="isCoach">队员</th><th>任务类型</th><th>截止时间</th><th>状态</th><th class="right">操作</th></tr></thead>
           <tbody>
             <tr v-for="t in visibleTasks" :key="t.id">
-              <td><div class="wrap"><strong>{{ t.name }}</strong><p class="mini">{{ source(t.platform) }} · {{ t.externalKey }} · 任务 #{{ t.id }}</p></div></td>
+              <td><div class="wrap"><strong>{{ t.name }}</strong><p class="mini">{{ contestOf(t)?.title ?? (source(t.platform) + ' · ' + t.externalKey) }} · 任务 #{{ t.id }}</p></div></td>
               <td data-title="队员" v-if="isCoach">{{ identity(t.memberId) }}</td>
               <td data-title="任务类型">
                 <RouterLink v-if="t.contestId" :to="'/contests/' + t.contestId" class="text-button">{{ taskKinds[t.kind] }}</RouterLink>
