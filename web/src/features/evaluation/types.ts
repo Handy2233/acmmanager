@@ -1,3 +1,4 @@
+import type { CompetitionReport, CompetitionSummary } from './performance'
 import type { Id } from '../../api/types'
 import { shiftDay, today } from '../../shared/format'
 
@@ -40,6 +41,7 @@ export interface Daily {
 }
 
 export interface Growth {
+  performance?: CompetitionReport // older published snapshots have no contest scores
   meta: Meta
   activeDays: number | null
   firstSolves: number | null
@@ -67,7 +69,7 @@ export interface Overview {
   contests: number
   unknown: number
   daily: Daily[]
-  members: Array<{memberId:Id; hasPracticeData:boolean; firstSolves:number | null; activeDays:number | null; contests:number; attendance:Rate; tasks:Rate}>
+  members: Array<{memberId:Id; performance:CompetitionSummary; hasPracticeData:boolean; firstSolves:number | null; activeDays:number | null; contests:number; attendance:Rate; tasks:Rate}>
   topics: Topic[]
 }
 

@@ -9,6 +9,8 @@ import { shiftDay, timestamp } from '../../shared/format'
 import { useResource } from '../../shared/state'
 import Feedback from '../../components/Feedback.vue'
 import { daysBetween, lastDays, rangeQuery, rateText, type Assessment, type Growth, type Overview } from './types'
+import TeamPerformance from './TeamPerformance.vue'
+import PerformancePanel from './PerformancePanel.vue'
 import RangeControls from './RangeControls.vue'
 import GrowthDetails from './GrowthDetails.vue'
 import AssessmentDetails from './AssessmentDetails.vue'
@@ -22,11 +24,12 @@ const route = useRoute()
 const period = ref(lastDays(28))
 const query = ref('')
 const member = computed(() => isCoach.value ? String(route.query.member ?? '') : user.value!.id)
-const selectedTab = computed(() => route.query.tab === 'assessment' ? 'assessment' : 'growth')
+type EvaluationTab = 'performance'|'growth'|'assessment'
+const selectedTab = computed<EvaluationTab>(() => route.query.tab === 'performance' ? 'performance' : route.query.tab === 'assessment' ? 'assessment' : 'growth')
 const people = useResource(memberList)
 const personName = (id: string) => memberName(people.data.value ?? [], id)
 
-function navigate(id: string, tab: 'assessment'|'growth' = 'growth', replace = false) {
+function navigate(id: string, tab: EvaluationTab = 'growth', replace = false) {
   const next = {path:'/evaluation',query:{...period.value,member:isCoach.value && id ? id : undefined,tab}}
   if (replace) void router.replace(next)
   else void router.push(next)
@@ -84,6 +87,7 @@ function exportRows() {
     <div class="controls row between">
       <div class="tabs">
         <button :aria-pressed="selectedTab === 'growth'" @click="navigate(member,'growth',true)">{{ member ? '个人成长' : '专题分析' }}</button>
+        <button :aria-pressed="selectedTab === 'performance'" @click="navigate(member,'performance',true)">竞赛表现</button>
         <button :aria-pressed="selectedTab === 'assessment'" @click="navigate(member,'assessment',true)">训练考核</button>
       </div>
       <select v-if="isCoach" class="person-select" aria-label="评估对象" :value="member" @change="navigate(($event.target as HTMLSelectElement).value,selectedTab)">
@@ -94,6 +98,7 @@ function exportRows() {
     <Feedback v-if="people.loading.value || people.error.value" :loading="people.loading.value" :error="people.error.value" @retry="people.reload" />
     <template v-else-if="!member && isCoach">
       <Feedback v-if="team.loading.value || team.error.value" :loading="team.loading.value" :error="team.error.value" @retry="team.reload" />
+      <TeamPerformance v-else-if="team.data.value && selectedTab === 'performance'" :report="team.data.value" :members="people.data.value ?? []" @choose="navigate($event,'performance')" />
       <template v-else-if="team.data.value">
         <TopicTable v-if="selectedTab === 'growth'" :topics="team.data.value.topics" />
         <section class="card">
@@ -133,12 +138,16 @@ function exportRows() {
         <div class="row between">
           <span class="hint">{{ personName(member) }}</span>
           <PublishButton v-if="isCoach"
-            :target="{ purpose:selectedTab,memberId:member,...period }" :name="personName(member)"
+            :target="{ purpose:selectedTab === 'assessment' ? 'assessment' : 'growth',memberId:member,...period }" :name="personName(member)"
             :disabled="selectedTab==='assessment' && !!individual.data.value.assessment.pending.length" />
           <AppealButton v-else-if="selectedTab==='assessment'" :period="period" label="申请更正考核记录" />
         </div>
         <p v-if="isCoach && selectedTab==='assessment' && individual.data.value.assessment.pending.length" class="notice warn">请先处理待核记录，再发布考核报告。</p>
-        <GrowthDetails v-if="selectedTab === 'growth'" :growth="individual.data.value.growth" />
+        <template v-if="selectedTab === 'performance'">
+          <PerformancePanel v-if="individual.data.value.growth.performance" :report="individual.data.value.growth.performance" />
+          <Feedback v-else empty="当前没有可用的竞赛统计。" />
+        </template>
+        <GrowthDetails v-else-if="selectedTab === 'growth'" :growth="individual.data.value.growth" />
         <AssessmentDetails v-else :assessment="individual.data.value.assessment" />
       </template>
       <Feedback v-else empty="无法识别该队员，请重新选择评估对象。" />
@@ -149,5 +158,8 @@ function exportRows() {
 <style scoped>
 .controls .tabs { padding: 4px; border-radius: 10px; background: var(--card); border: 1px solid var(--line) }
 .person-select { width: min(100%,230px); font-size: 13px }
-@media(max-width:520px) { .person-select { width: 100% } }
+@media(max-width:520px) {
+  .person-select, .controls .tabs { width: 100% }
+  .controls .tabs button { flex: 1; padding-inline: 4px }
+}
 </style>

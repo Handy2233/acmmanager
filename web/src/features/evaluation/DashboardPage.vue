@@ -11,6 +11,7 @@ import ContestTable from '../contests/ContestTable.vue'
 import { myContest, needsReview, type Contest } from '../contests/types'
 import { readyForReview, type Task, type TrainingLog } from '../training/types'
 import { comparablePeriods, lastDays, previousPeriod, rangeQuery, rangeText, rateText, type Growth, type Overview } from './types'
+import { scoreText } from './performance'
 import RangeControls from './RangeControls.vue'
 import TrendChart from './TrendChart.vue'
 
@@ -139,6 +140,22 @@ const recent = computed(() => (board.data.value ?? []).filter(c => {
   const date = timestamp(c.endsAt).slice(0,10)
   return c.phase !== 'cancelled' && date >= period.value.from && date < period.value.until && Date.parse(c.endsAt) <= Date.now()
 }).sort((a,b) => Date.parse(b.endsAt) - Date.parse(a.endsAt)).slice(0,3))
+const competitive = computed(() => {
+  const s = stats.value
+  if (!s) return
+  if ('members' in s) {
+    const participants = s.members.filter(m => m.performance?.combined.rounds)
+    if (!participants.length) return
+    return [
+      participants.length + ' 人有有效成绩',
+      '牛客 ' + participants.filter(m => m.performance.nowcoder.rounds).length + ' 人',
+      'Codeforces ' + participants.filter(m => m.performance.codeforces.rounds).length + ' 人',
+    ]
+  }
+  const score = s.performance?.combined
+  if (!score?.rounds) return
+  return [score.rounds + ' 场有效', '累计积分 ' + scoreText(score.points), '加权均分 ' + scoreText(score.average)]
+})
 const noMembers = computed(() => stats.value && 'memberCount' in stats.value && stats.value.memberCount === 0)
 </script>
 
@@ -170,6 +187,12 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
         </span>
       </button>
     </section>
+
+    <RouterLink v-if="competitive" class="card competition-link" :to="'/evaluation?tab=performance&'+filters">
+      <strong><Trophy />竞赛表现</strong>
+      <div class="row"><span v-for="part in competitive" :key="part">{{ part }}</span></div>
+      <span class="text-button">{{ isCoach ? '查看全队' : '逐场查看' }} <ArrowRight /></span>
+    </RouterLink>
 
     <div class="focus" :class="{single:!stats}">
       <TrendChart v-if="stats" :current="stats.daily" :previous="canCompare ? old?.daily : undefined" :team="isCoach" :unavailable="!observed" />
@@ -212,6 +235,15 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
 </template>
 
 <style scoped>
+.competition-link { display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding: 15px var(--gutter); gap: 8px 28px }
+.competition-link strong { display: flex; align-items: center; gap: 9px }
+.competition-link strong svg { color: var(--green) }
+.competition-link .row { color: var(--secondary); font-size: 13px; gap: 7px 24px }
+.competition-link:hover { border-color: var(--prev) }
+@media(max-width:740px) {
+  .competition-link { grid-template-columns: 1fr auto }
+  .competition-link .row { grid-row: 2; grid-column: 1 / -1; font-size: 12px; gap: 4px 12px }
+}
 .metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); overflow: hidden }
 .metric { padding: 21px clamp(20px,2.5vw,40px) 23px; position: relative; text-align: left; transition: background .15s }
 .metric + .metric::before { content: ''; position: absolute; background: var(--line); width: 1px; left: 0; top: 24px; bottom: 24px }
