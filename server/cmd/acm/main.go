@@ -142,7 +142,7 @@ func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 
 func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry) error {
 	var ready bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM schema_migration WHERE name='migrations/001_workspace.sql')`).Scan(&ready); err != nil || !ready {
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM schema_migration WHERE name='migrations/003_publication.sql')`).Scan(&ready); err != nil || !ready {
 		return errors.New("database not initialized, run acm migrate")
 	}
 	secure, err := toggle("ACM_SECURE_COOKIE", true)

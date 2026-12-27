@@ -13,6 +13,7 @@ import (
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/identity"
 	"acmmanager/server/internal/platform"
+	"acmmanager/server/internal/reports"
 	"acmmanager/server/internal/selection"
 	"acmmanager/server/internal/training"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,6 +30,7 @@ func Handler(pool *pgxpool.Pool, registry *platform.Registry, webDir string, sec
 	selection.Register(api, pool)
 	training.Register(api, pool)
 	evaluation.Register(api, pool)
+	reports.Register(api, pool)
 	for _, register := range extra {
 		register(api)
 	}
