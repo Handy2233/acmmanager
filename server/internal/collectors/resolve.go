@@ -41,7 +41,10 @@ type receipt struct {
 // cache or job transaction. Never wait for network calls here.
 func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Round) (Decision, error) {
 	direct := len(r.samples) == 0
-	if direct && !s.supports(r.code) {
+	if r.practice {
+		return Decision{}, errIneligible
+	}
+	if direct && !s.registry.CanDelegate(r.code, false) {
 		return Decision{Board: r.Board}, nil
 	}
 	var latestStart, latestVersion *time.Time
@@ -199,14 +202,6 @@ func (s *Service) revalidate(ctx context.Context, tx pgx.Tx, r Round, info *rece
 	if err != nil {
 		return nil, false, err
 	}
-	rows, err := tx.Query(ctx, activeGrants+" ORDER BY g.id FOR UPDATE OF g", r.code)
-	if err != nil {
-		return nil, false, err
-	}
-	grants, err := pgx.CollectRows(rows, scanGrant)
-	if err != nil {
-		return nil, false, err
-	}
 	// A newly added or reassigned identity needs a fresh remote read. A
 	// withdrawal alone can be handled locally without losing other sources.
 	for uid, id := range current {
@@ -215,11 +210,39 @@ func (s *Service) revalidate(ctx context.Context, tx pgx.Tx, r Round, info *rece
 		}
 	}
 	removed := len(current) != len(r.roster)
+	accepted, retry, err := s.recheck(ctx, tx, r)
+	if err != nil {
+		return nil, false, err
+	}
+	groups := map[int64][]platform.Standings{}
+	for _, src := range accepted {
+		if removed {
+			src.board.Entries = slices.DeleteFunc(slices.Clone(src.board.Entries), func(e platform.Entry) bool { return current[e.Key] == 0 })
+			src.board.Limited = true
+			src.board.RankCount = nil
+		}
+		groups[src.owner] = append(groups[src.owner], src.board)
+		info.success++
+	}
+	return groups, retry, nil
+}
+
+// Authorizations can change while a worker waits or reads another page.
+// Lock verified account ownership and active grants in a stable order.
+func (s *Service) recheck(ctx context.Context, tx pgx.Tx, r Round) ([]sample, bool, error) {
+	rows, err := tx.Query(ctx, activeGrants+" ORDER BY m.id,g.id FOR SHARE OF m,a FOR UPDATE OF g", r.code)
+	if err != nil {
+		return nil, false, err
+	}
+	grants, err := pgx.CollectRows(rows, scanGrant)
+	if err != nil {
+		return nil, false, err
+	}
 	live := make(map[int64]grant, len(grants))
 	for _, g := range grants {
 		live[g.id] = g
 	}
-	groups := map[int64][]platform.Standings{}
+	accepted := make([]sample, 0, len(r.samples))
 	retry := false
 	for _, src := range r.samples {
 		g, ok := live[src.id]
@@ -239,22 +262,16 @@ func (s *Service) revalidate(ctx context.Context, tx pgx.Tx, r Round, info *rece
 		}
 		if _, err := tx.Exec(ctx, `UPDATE collector_grant
             SET status=$2,checked_at=clock_timestamp(),succeeded_at=CASE WHEN $3 THEN clock_timestamp() ELSE succeeded_at END
-            WHERE id=$1 AND revoked_at IS NULL AND (checked_at IS NULL OR checked_at<=$4)`, g.id, src.state, src.board.Final, r.started); err != nil {
+            WHERE id=$1 AND revoked_at IS NULL AND (checked_at IS NULL OR checked_at<=$4)`, g.id, src.state, src.board.Final || src.profile != nil, r.started); err != nil {
 			return nil, false, err
 		}
-		if !src.board.Final {
+		if !src.board.Final && src.profile == nil {
 			retry = retry || src.retry
 			continue
 		}
-		if removed {
-			src.board.Entries = slices.DeleteFunc(slices.Clone(src.board.Entries), func(e platform.Entry) bool { return current[e.Key] == 0 })
-			src.board.Limited = true
-			src.board.RankCount = nil
-		}
-		groups[g.owner] = append(groups[g.owner], src.board)
-		info.success++
+		accepted = append(accepted, src)
 	}
-	return groups, retry, nil
+	return accepted, retry, nil
 }
 
 var errRosterChange = errors.New("verified roster changed during collection")

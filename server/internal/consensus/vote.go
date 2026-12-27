@@ -205,6 +205,12 @@ func decide(rows []observation, absent int, p paper) decision {
 		return d
 	}
 
+	return resolveVotes(votes, quorum, d)
+}
+
+// Both scoreboards and daily summaries can contain comparable, incomplete
+// facts. Missing values never count as votes against an observed value.
+func resolveVotes(votes []ballot, quorum int, d decision) decision {
 	union := make(facts, len(votes[0].facts))
 	var disputed []field
 	for _, vote := range votes {
