@@ -257,8 +257,12 @@ func (p *plan) checkTasks(t *target, rows []PreviewRow, now time.Time) {
 		row, v := r.Row, r.Values
 		s, found := t.Tasks[v[0]]
 		id, err := httpx.ParseID(v[0])
-		if err != nil || !found || s.Code != v[1] || !s.Matches || s.Cancelled {
+		if err != nil || !found || s.Code != v[1] || !s.Matches {
 			p.issue(row, "task_id", "任务无效或与队员、平台不匹配")
+			continue
+		}
+		if s.Unavailable {
+			p.issue(row, "task_id", "关联比赛已取消或未定榜，暂停核验该补题任务")
 			continue
 		}
 		if seen[v[0]] {

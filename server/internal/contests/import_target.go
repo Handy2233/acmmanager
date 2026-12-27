@@ -56,7 +56,7 @@ type taskState struct {
 	Opens, Due      time.Time
 	Version         string
 	Matches         bool
-	Cancelled       bool
+	Unavailable     bool
 	SolvedInContest bool
 }
 
@@ -200,8 +200,13 @@ func (t *target) loadTasks(ctx context.Context, tx pgx.Tx, rows []PreviewRow) er
 		}
 	}
 	slices.Sort(ids)
-	// Take the row lock before looking up the contest outcome. Under READ
-	// COMMITTED a concurrent rejudge may have committed while we waited.
+	// Lock contests before tasks, just as in single-task review. Do not let a
+	// concurrent cancellation or rejudge slip between validation and a write.
+	if _, err := tx.Exec(ctx, `SELECT id FROM contest WHERE id IN (
+		SELECT contest_id FROM task WHERE id=ANY($1::bigint[])
+	) ORDER BY id FOR SHARE`, ids); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `SELECT id FROM task WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE`, ids); err != nil {
 		return err
 	}
@@ -209,7 +214,7 @@ func (t *target) loadTasks(ctx context.Context, tx pgx.Tx, rows []PreviewRow) er
         t.opens_at,t.due_at,t.xmin::text,
         ($2::text='local' OR c.platform=$2 OR t.platform=$2 OR (t.platform IS NULL AND EXISTS (
             SELECT FROM problem_ref WHERE problem_id=t.problem_id AND platform=$2
-        ))) IS TRUE,coalesce(c.phase='cancelled',false),
+        ))) IS TRUE,coalesce(c.phase<>'final',false),
         EXISTS (
             SELECT FROM result r
             JOIN result_cell rc ON rc.contest_id=r.contest_id AND rc.entry_key=r.entry_key
@@ -229,7 +234,7 @@ func (t *target) loadTasks(ctx context.Context, tx pgx.Tx, rows []PreviewRow) er
 	for rs.Next() {
 		var key string
 		var s taskState
-		if err := rs.Scan(&key, &s.Code, &s.Decision, &s.Evidence, &s.Opens, &s.Due, &s.Version, &s.Matches, &s.Cancelled, &s.SolvedInContest); err != nil {
+		if err := rs.Scan(&key, &s.Code, &s.Decision, &s.Evidence, &s.Opens, &s.Due, &s.Version, &s.Matches, &s.Unavailable, &s.SolvedInContest); err != nil {
 			return err
 		}
 		t.Tasks[key] = s
