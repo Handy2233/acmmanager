@@ -58,10 +58,22 @@ func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID 
 	return reviewStandings(ctx, db, actorID, contestID, &board)
 }
 
-func reviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID int64, board *platform.Standings) (Preview, error) {
+// PreviewStandingsTx lets the job owner commit the preview and its completion
+// together. Begin on a pgx.Tx creates a savepoint: a rejected write rolls back,
+// but an empty final board still supersedes a previous preview. On a validation
+// error the caller should record the failed job and commit that invalidation.
+func PreviewStandingsTx(ctx context.Context, tx pgx.Tx, actorID, contestID int64, board platform.Standings) (Preview, error) {
+	return reviewStandings(ctx, tx, actorID, contestID, &board)
+}
+
+type reviewStore interface {
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+func reviewStandings(ctx context.Context, db reviewStore, actorID, contestID int64, board *platform.Standings) (Preview, error) {
 	var result Preview
 	var emptyBoard error
-	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		var authorized bool
 		if err := tx.QueryRow(ctx,
 			"SELECT EXISTS(SELECT FROM member WHERE id=$1 AND role='coach' AND archived_at IS NULL)",

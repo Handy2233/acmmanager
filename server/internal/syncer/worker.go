@@ -151,9 +151,12 @@ func (s *Service) perform(parent context.Context, j job) {
 	// was cancelled. A newer worker's lease is never overwritten.
 	finishCtx, stop := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 	defer stop()
-	if _, e := s.db.Exec(finishCtx, `UPDATE job SET status=$3,last_error=$4,run_after=$5,lease_until=NULL
-        WHERE id=$1 AND attempts=$2 AND status='running' AND lease_until>now()`, j.id, j.attempt, status, msg, after); e != nil {
+	if e := j.release(finishCtx, s.db, status, msg, after); e != nil {
+		if errors.Is(e, errLease) {
+			return // Ownership has passed to a new worker or the lease expired.
+		}
 		slog.Warn("failed to release sync job", "id", j.id)
+		return
 	}
 	slog.Warn("sync incomplete", "id", j.id, "attempt", j.attempt, "state", status, "platform", j.target.Platform)
 }
@@ -201,6 +204,16 @@ func (j job) renew(ctx context.Context, exec executor) error {
 	return err
 }
 
+func (j job) release(ctx context.Context, exec executor, status, message string, after time.Time) error {
+	tag, err := exec.Exec(ctx, `UPDATE job SET status=$3,last_error=$4,run_after=$5,lease_until=NULL
+        WHERE id=$1 AND attempts=$2 AND status='running' AND lease_until>clock_timestamp()`,
+		j.id, j.attempt, status, message, after)
+	if err == nil && tag.RowsAffected() != 1 {
+		return errLease
+	}
+	return err
+}
+
 func (j job) complete(ctx context.Context, exec executor, message string, preview json.RawMessage) error {
 	j.target.Message = message
 	j.target.Preview = preview
@@ -221,25 +234,41 @@ func (s *Service) syncContest(ctx context.Context, j job) error {
 	if source.platform != j.target.Platform {
 		return errBinding
 	}
-	board, err := s.registry.Standings(ctx, source.platform, source.key)
+	board, err := fetchLeased(ctx, s.db, j, func(ctx context.Context) (platform.Standings, error) {
+		return s.registry.Standings(ctx, source.platform, source.key)
+	})
 	if err != nil {
 		return err
 	}
 	if !board.Final {
 		return invalid("终榜尚未公布，请稍后再试")
 	}
-	if err = j.renew(ctx, s.db); err != nil {
+	return pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return s.stageContest(ctx, tx, j, actor, source, board)
+	})
+}
+
+// Lock job → contest → automation. The final lease check covers every write,
+// including cache updates and invalidation of an earlier coach preview.
+func (s *Service) stageContest(ctx context.Context, tx pgx.Tx, j job, actor httpx.User, expected source, board platform.Standings) error {
+	if err := j.renew(ctx, tx); err != nil {
 		return err
 	}
-	fresh, err := s.resolve(ctx, s.db, contestJob, j.target.ID, actor, false)
+	fresh, err := s.resolve(ctx, tx, contestJob, j.target.ID, actor, true)
 	if err != nil {
 		return err
 	}
-	if fresh.key != source.key || fresh.platform != source.platform {
+	if fresh.key != expected.key || fresh.platform != expected.platform {
 		return errBinding
 	}
-	preview, err := contests.PreviewStandings(ctx, s.db, actor.ID, j.target.ID, board)
+	preview, err := contests.PreviewStandingsTx(ctx, tx, actor.ID, j.target.ID, board)
 	if err != nil {
+		var invalid *contests.ValidationError
+		if errors.As(err, &invalid) {
+			// A valid but empty final board retires the old snapshot even
+			// though there is no usable preview for the requesting coach.
+			return j.release(ctx, tx, "failed", invalid.Message, time.Now())
+		}
 		return err
 	}
 	data, err := json.Marshal(preview)
@@ -253,5 +282,5 @@ func (s *Service) syncContest(ctx context.Context, j job) error {
 	if preview.Phase == "committed" {
 		message = "该批成绩已确认"
 	}
-	return j.complete(ctx, s.db, message, data)
+	return j.complete(ctx, tx, message, data)
 }

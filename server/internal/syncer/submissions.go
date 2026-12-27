@@ -32,7 +32,9 @@ func (s *Service) syncAccount(ctx context.Context, j job) error {
 			return errPage
 		}
 		seen[cursor] = true
-		page, err := s.registry.Submissions(ctx, src.platform, src.key, cursor)
+		page, err := fetchLeased(ctx, s.db, j, func(ctx context.Context) (platform.SubmissionPage, error) {
+			return s.registry.Submissions(ctx, src.platform, src.key, cursor)
+		})
 		if err != nil {
 			return err
 		}
@@ -96,6 +98,9 @@ func (s *Service) savePage(ctx context.Context, j job, expected source, page pla
 		if err = j.complete(ctx, tx, fmt.Sprintf("个人提交已同步，本次新增或更新 %d 条", prior+len(changed)), nil); err != nil {
 			return 0, err
 		}
+	} else if err = j.renew(ctx, tx); err != nil {
+		// Slow inserts must not publish a partial page after ownership expires.
+		return 0, err
 	}
 	return len(changed), tx.Commit(ctx)
 }

@@ -41,9 +41,13 @@ func (s *Service) resolve(ctx context.Context, q queryer, kind string, id int64,
 		}
 	} else {
 		var ready bool
-		err := q.QueryRow(ctx, `SELECT c.platform,coalesce(c.external_key,''),
+		sql := `SELECT c.platform,coalesce(c.external_key,''),
                 c.format='solo' AND c.kind<>'virtual' AND c.phase<>'cancelled' AND c.ends_at<=now()
-            FROM contest c JOIN member m ON m.id=$2 AND m.role='coach' AND m.archived_at IS NULL WHERE c.id=$1`, id, actor.ID).
+            FROM contest c JOIN member m ON m.id=$2 AND m.role='coach' AND m.archived_at IS NULL WHERE c.id=$1`
+		if lock {
+			sql += " FOR UPDATE OF c FOR SHARE OF m"
+		}
+		err := q.QueryRow(ctx, sql, id, actor.ID).
 			Scan(&src.platform, &src.key, &ready)
 		if err != nil {
 			return src, err
