@@ -58,15 +58,12 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 	origin := "leader"
 	var reduced bool
 	if direct {
-		// A fallback after all grants were revoked is still subject to the
-		// last accepted version. Never replace a dated board with an undated one.
-		if latestStart == nil && r.Board.UpdatedAt.IsZero() {
-			return Decision{Board: r.Board}, nil
-		}
+		// Keep the start of a standard read as well. A grant installed
+		// in flight is newer than this snapshot even if it predates commit.
 		info.total, info.success = 1, 1
 		origin = "standard"
 		latest = r.Board.UpdatedAt
-		if r.Board.Limited && latest.IsZero() && latestVersion == nil {
+		if latestStart != nil && r.Board.Limited && latest.IsZero() && latestVersion == nil {
 			// An undated, truncated public view cannot establish that a
 			// previously observed team member disappeared from the board.
 			err = tx.QueryRow(ctx, `SELECT EXISTS (

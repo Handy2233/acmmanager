@@ -45,6 +45,11 @@ func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, err
                        (j.status='running' AND j.lease_until>now()))
               )
               AND (a.fetched_at IS NULL OR a.fetched_at<u.latest OR a.last_error<>''
+                   -- A file may have been installed while the previous
+                   -- request was using its original authorization snapshot.
+                   OR ($3::boolean AND $2::timestamptz>(
+                         SELECT r.started_at FROM collector_run r WHERE r.contest_id=c.id
+                           AND r.status IN ('success','partial') ORDER BY r.started_at DESC LIMIT 1))
                    OR (a.limited AND a.fetched_at<now()-interval '1 day')
                    OR ($3::boolean AND a.fetched_at<now()-CASE WHEN c.ends_at>now()-interval '2 days'
                          THEN interval '1 hour' ELSE interval '1 day' END))
