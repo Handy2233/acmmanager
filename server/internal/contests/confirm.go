@@ -144,6 +144,9 @@ func (p *plan) apply(ctx context.Context, tx pgx.Tx, t *target, batchID, actorID
 		if err != nil {
 			return err
 		}
+		if err = p.recheckUpsolves(ctx, tx, t, batchID, actorID); err != nil {
+			return err
+		}
 	}
 	if len(p.tasks) > 0 {
 		tag, err := tx.Exec(ctx, `UPDATE task t SET decision=x."Decision", evidence=jsonb_build_object(
@@ -158,4 +161,38 @@ func (p *plan) apply(ctx context.Context, tx pgx.Tx, t *target, batchID, actorID
 		}
 	}
 	return nil
+}
+
+// A solved/unsolved transition changes whether the original upsolve was
+// warranted. Re-open the decision without changing explicit exemptions or
+// the member's own statement. Record exactly which decision was superseded.
+func (p *plan) recheckUpsolves(ctx context.Context, tx pgx.Tx, t *target, batchID, actorID int64) error {
+	var changes []cellValue
+	for _, c := range p.cells {
+		old := t.Cells[cellKey(c.EntryKey, c.Label)].Outcome
+		if (old == "solved") != (c.Outcome == "solved") {
+			changes = append(changes, c)
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `WITH affected AS (
+        SELECT t.id,t.decision,t.evidence,x."Outcome" AS outcome
+        FROM jsonb_to_recordset($2::jsonb) AS x("EntryKey" text,"Label" text,"Outcome" text)
+        JOIN result r ON r.contest_id=$1 AND r.entry_key=x."EntryKey"
+        JOIN contest_problem cp ON cp.contest_id=r.contest_id AND cp.label=x."Label"
+        JOIN task t ON t.contest_id=r.contest_id AND t.member_id=r.member_id AND t.problem_id=cp.problem_id
+        WHERE t.kind='upsolve' AND t.decision<>'excused' ORDER BY t.id FOR UPDATE OF t
+    ), revised AS (
+        UPDATE task t SET decision='unknown',evidence=jsonb_build_object(
+            'batchId',$3::text,'text','赛内结果已更正，请重新核对补题任务')
+        FROM affected a WHERE t.id=a.id
+        RETURNING a.id,a.decision,a.evidence,a.outcome
+    )
+    INSERT INTO audit_event(actor_id,action,object_key,detail)
+    SELECT $4,'task.recheck','task:'||id,jsonb_build_object(
+        'batchId',$3::text,'previousDecision',decision,'previousEvidence',evidence,'outcome',outcome)
+    FROM revised`, t.ContestID, changes, idString(batchID), actorID)
+	return err
 }

@@ -50,13 +50,14 @@ type cellValue struct {
 	BatchID                       int64
 }
 type taskState struct {
-	Code       string
-	Decision   string
-	Evidence   string
-	Opens, Due time.Time
-	Version    string
-	Matches    bool
-	Cancelled  bool
+	Code            string
+	Decision        string
+	Evidence        string
+	Opens, Due      time.Time
+	Version         string
+	Matches         bool
+	Cancelled       bool
+	SolvedInContest bool
 }
 
 func canonical(platform, key string) string {
@@ -199,14 +200,27 @@ func (t *target) loadTasks(ctx context.Context, tx pgx.Tx, rows []PreviewRow) er
 		}
 	}
 	slices.Sort(ids)
+	// Take the row lock before looking up the contest outcome. Under READ
+	// COMMITTED a concurrent rejudge may have committed while we waited.
+	if _, err := tx.Exec(ctx, `SELECT id FROM task WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE`, ids); err != nil {
+		return err
+	}
 	rs, err := tx.Query(ctx, `SELECT t.id::text,m.code,t.decision,coalesce(t.evidence->>'text',''),
         t.opens_at,t.due_at,t.xmin::text,
-        ($2::text='local' OR c.platform=$2 OR EXISTS (
+        ($2::text='local' OR c.platform=$2 OR t.platform=$2 OR (t.platform IS NULL AND EXISTS (
             SELECT FROM problem_ref WHERE problem_id=t.problem_id AND platform=$2
-        )) IS TRUE,coalesce(c.phase='cancelled',false)
+        ))) IS TRUE,coalesce(c.phase='cancelled',false),
+        EXISTS (
+            SELECT FROM result r
+            JOIN result_cell rc ON rc.contest_id=r.contest_id AND rc.entry_key=r.entry_key
+            JOIN contest_problem cp ON cp.contest_id=rc.contest_id AND cp.label=rc.label
+            JOIN source_batch b ON b.id=rc.batch_id AND b.phase='committed'
+            WHERE r.contest_id=t.contest_id AND r.member_id=t.member_id
+              AND cp.problem_id=t.problem_id AND rc.outcome='solved'
+        )
         FROM task t JOIN member m ON m.id=t.member_id LEFT JOIN contest c ON c.id=t.contest_id
         WHERE t.id=ANY($1::bigint[]) AND m.archived_at IS NULL AND m.role='member'
-        ORDER BY t.id FOR UPDATE OF t FOR SHARE OF m`, ids, t.Platform)
+        ORDER BY t.id FOR SHARE OF m`, ids, t.Platform)
 	if err != nil {
 		return err
 	}
@@ -215,7 +229,7 @@ func (t *target) loadTasks(ctx context.Context, tx pgx.Tx, rows []PreviewRow) er
 	for rs.Next() {
 		var key string
 		var s taskState
-		if err := rs.Scan(&key, &s.Code, &s.Decision, &s.Evidence, &s.Opens, &s.Due, &s.Version, &s.Matches, &s.Cancelled); err != nil {
+		if err := rs.Scan(&key, &s.Code, &s.Decision, &s.Evidence, &s.Opens, &s.Due, &s.Version, &s.Matches, &s.Cancelled, &s.SolvedInContest); err != nil {
 			return err
 		}
 		t.Tasks[key] = s

@@ -266,6 +266,10 @@ func (p *plan) checkTasks(t *target, rows []PreviewRow, now time.Time) {
 			continue
 		}
 		seen[v[0]] = true
+		if s.SolvedInContest && v[2] != "excused" {
+			p.issue(row, "decision", "该题已在赛内通过，请复核并豁免原补题任务")
+			continue
+		}
 		switch v[2] {
 		case "on_time":
 			if now.Before(s.Opens) {
