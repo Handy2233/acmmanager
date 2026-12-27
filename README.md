@@ -25,6 +25,12 @@ createdb acm_manager
 export DATABASE_URL="postgres:///acm_manager?host=/var/run/postgresql&sslmode=disable"
 dist/bin/acm migrate
 
+# 首次安装时建立默认管理员 admin。口令由本次部署单独提供。
+read -r -s -p '管理员初始密码 ' ACM_INITIAL_PASSWORD
+printf '\n'
+ACM_INITIAL_PASSWORD="$ACM_INITIAL_PASSWORD" dist/bin/acm init-admin
+unset ACM_INITIAL_PASSWORD
+
 # 为本机创建第一名教练，密码 10 至 72 字节
 read -r -s -p '教练初始密码 ' ACM_INITIAL_PASSWORD
 printf '\n'
@@ -38,14 +44,14 @@ dist/bin/acm check
 dist/bin/acm serve
 ```
 
-打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的账号登录，设置自己的密码后重新登录。数据库连接可按实际环境改成 TCP 或其他 Unix 套接字路径。应用没有预置密码或演示账号。初次部署及升级先执行 `migrate`，请勿在已有数据库重复手工加载基线文件。
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)，用刚创建的账号登录，设置自己的密码后重新登录。数据库连接可按实际环境改成 TCP 或其他 Unix 套接字路径。管理员默认编号为 `admin`，初始口令由部署人通过终端或 `ACM_INITIAL_PASSWORD_FILE` 提供。发行包中不保存校队密码或演示账号。初次部署及升级先执行 `migrate`，请勿在已有数据库重复手工加载基线文件。
 
 | 场景 | 操作 |
 |---|---|
 | 独立构建 | `make tools` 构建 Go 应用与工具，`make web` 构建 Vue 静态站点 |
 | 前端开发 | 保持默认端口的 Go 服务运行，在 `web/` 执行 `npm run dev`。Vite 转发 `/api/v1` |
 | 服务检查 | `acm version` 显示版本，`acm check` 在启动前检查数据库和静态页面。`GET /healthz` 检查数据库连通性 |
-| 初始系统管理员 | 另行使用 `create-user -role admin` 创建。管理员维护账号，教练负责成绩和考核 |
+| 初始系统管理员 | `init-admin` 仅在首次安装时运行一次。首次登录必须改密。管理员维护账号，教练负责成绩和考核 |
 
 ## 正式入队与周报
 

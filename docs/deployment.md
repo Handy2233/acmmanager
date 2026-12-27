@@ -54,22 +54,22 @@ docker compose run --rm --no-deps app migrate
 
 ### 3. 创建负责人与教练
 
-以下命令在终端内隐藏输入密码，每次只向临时创建账号的容器传入一个初始密码。密码为 10 至 72 字节。账号编号可自行替换。
+以下命令在终端内隐藏输入密码，每次只向临时创建账号的容器传入一个初始密码。默认管理员的队内编号是 `admin`。仅此账号的首次临时口令可为 9 至 72 字节，教练初始密码与所有新密码均为 10 至 72 字节。部署人独立提供口令，不能将其放进镜像或公开配置。
 
 ```bash
-create_acm_staff() (
+with_initial_password() (
   set -eu
   read -r -s -p "请输入 $1 的独立密码 " ACM_INITIAL_PASSWORD
   printf '\n'
   export ACM_INITIAL_PASSWORD
-  docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app \
-    create-user -code "$1" -name "$2" -role "$3" -require-change
+  shift
+  docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app "$@"
 )
-create_acm_staff ADMIN01 系统管理员 admin
-create_acm_staff COACH01 校队教练 coach
+with_initial_password admin init-admin
+with_initial_password COACH01 create-user -code COACH01 -name 校队教练 -role coach -require-change
 ```
 
-初次登录需改密。管理员维护账号，教练负责比赛、复核和考核发布。使用各自的个人账号，不共用密码。应用日常启动不需要初始密码。已有账号无需在升级时再次创建。
+初次登录需改密。管理员维护账号，教练负责比赛、复核和考核发布。使用各自的个人账号，不共用密码。应用日常启动不需要初始密码。已有账号无需在升级时再次创建。`init-admin` 只用于新库。若旧版只有一名仍处于待改密状态且没有活跃会话的管理员，可在核对身份和备份后显式指定 `init-admin -pending-code 旧编号`，保留原 ID 并设为 `admin`。已启用的管理员账号不会被此命令覆盖。
 
 ### 4. 启动与检查
 
@@ -105,7 +105,7 @@ location / {
   read -r -s -p '管理员的新临时密码 ' ACM_INITIAL_PASSWORD
   printf '\n'
   export ACM_INITIAL_PASSWORD
-  docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app reset-password -code ADMIN01
+  docker compose run --rm --no-deps -T -e ACM_INITIAL_PASSWORD app reset-password -code admin
 )
 ```
 

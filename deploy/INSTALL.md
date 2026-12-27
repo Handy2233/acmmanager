@@ -38,7 +38,7 @@ sudo install -o root -g acm-manager -m 0640 /opt/acm-manager/current/deploy/acm-
 
 ## 3. 初始化、首登与检查
 
-从部署管理员终端进入应用账号的 Bash。密码从终端隐藏输入，每个账号使用独立的 10 至 72 字节口令。`-require-change` 要求接收者在首次登录后设置新密码，再重新登录。
+从部署管理员终端进入应用账号的 Bash。默认管理员的登录名为 `admin`，通过 `init-admin` 创建。终端会隐藏输入，每个账号使用独立的口令。仅该管理员的首次临时口令可为 9 至 72 字节。普通账号和改密后的密码均要求 10 至 72 字节。`-require-change` 要求接收者在首次登录后设置新密码，再重新登录。
 
 ```bash
 sudo -u acm-manager /bin/bash
@@ -53,19 +53,20 @@ set -a
 . /etc/acm-manager/app.env
 set +a
 ./bin/acm migrate
-create_team_user() (
+with_initial_password() (
   read -r -s -p "请输入 $1 的初始密码 " ACM_INITIAL_PASSWORD
   printf '\n'
   export ACM_INITIAL_PASSWORD
-  ./bin/acm create-user -code "$1" -name "$2" -role "$3" -require-change
+  shift
+  ./bin/acm "$@"
 )
-create_team_user ADMIN01 系统管理员 admin
-create_team_user COACH01 校队教练 coach
+with_initial_password admin init-admin
+with_initial_password COACH01 create-user -code COACH01 -name 校队教练 -role coach -require-change
 ./bin/acm check
 exit
 ```
 
-`check` 核对数据库版本、最少一名可用教练、运行配置和前端入口，无需启用外站同步。它不会启动服务器、写入业务数据或检查远端账号登录状态。已有用户不要再创建。需要无终端初始化时，指定服务账号可读的短期 `ACM_INITIAL_PASSWORD_FILE` 文件，用完后从运行环境中移除并妥善销毁。
+`check` 核对数据库版本、最少一名可用教练、运行配置和前端入口，无需启用外站同步。它不会启动服务器、写入业务数据或检查远端账号登录状态。`init-admin` 遇到已存在的管理员时会拒绝覆盖。首次初始化后不要再执行。需要无终端初始化时，指定服务账号可读的短期 `ACM_INITIAL_PASSWORD_FILE` 文件，用完后从运行环境中移除并妥善销毁。
 
 ## 4. 启动与访问
 
@@ -111,7 +112,7 @@ location / {
   read -r -s -p '新的临时密码 ' ACM_INITIAL_PASSWORD
   printf '\n'
   export ACM_INITIAL_PASSWORD
-  ./bin/acm reset-password -code ADMIN01
+  ./bin/acm reset-password -code admin
 )
 ```
 

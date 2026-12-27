@@ -61,8 +61,8 @@ func run() error {
 		fmt.Println("ACM Manager", version)
 		return nil
 	}
-	if command != "serve" && command != "migrate" && command != "create-user" && command != "reset-password" && command != "check" {
-		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | create-user -code CODE -name NAME -role coach|admin|member [-require-change] | reset-password -code CODE]")
+	if command != "serve" && command != "migrate" && command != "init-admin" && command != "create-user" && command != "reset-password" && command != "check" {
+		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | init-admin [-pending-code CODE] | create-user -code CODE -name NAME -role coach|admin|member [-require-change] | reset-password -code CODE]")
 	}
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -111,6 +111,8 @@ func run() error {
 		}
 		slog.Info("database ready")
 		return nil
+	case "init-admin":
+		return initAdmin(ctx, pool, args)
 	case "create-user":
 		return createUser(ctx, pool, args)
 	case "reset-password":

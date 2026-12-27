@@ -96,7 +96,7 @@ paths:
               required: [code, password]
               properties:
                 code: { $ref: '#/components/schemas/MemberCode' }
-                password: { $ref: '#/components/schemas/Password' }
+                password: { $ref: '#/components/schemas/LoginPassword' }
       responses:
         '200':
           description: 会话建立
@@ -138,7 +138,7 @@ paths:
               additionalProperties: false
               required: [currentPassword, newPassword]
               properties:
-                currentPassword: { $ref: '#/components/schemas/Password' }
+                currentPassword: { $ref: '#/components/schemas/LoginPassword' }
                 newPassword: { $ref: '#/components/schemas/Password' }
       responses:
         '204': { description: 已撤销本人全部会话，请重新登录 }
@@ -1393,6 +1393,12 @@ components:
       nullable: true
       minimum: 0
       maximum: 100
+    LoginPassword:
+      type: string
+      format: password
+      writeOnly: true
+      description: 现有口令，通常是 10 至 72 字节。仅默认管理员 admin 的首次临时密码可为 9 字节。
+      maxLength: 72
     Password:
       type: string
       format: password

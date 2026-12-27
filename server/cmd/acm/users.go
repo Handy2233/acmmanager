@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -16,7 +17,7 @@ import (
 
 // Passwords must never be placed in argv or echoed in diagnostics. Read
 // only one short secret from an operator-provisioned file or environment.
-func initialPassword() (string, error) {
+func initialPassword(minBytes int) (string, error) {
 	password := os.Getenv("ACM_INITIAL_PASSWORD")
 	if path := os.Getenv("ACM_INITIAL_PASSWORD_FILE"); path != "" {
 		file, err := os.Open(path)
@@ -26,17 +27,37 @@ func initialPassword() (string, error) {
 		defer file.Close()
 		data, err := io.ReadAll(io.LimitReader(file, 75))
 		if err != nil || len(data) > 74 {
-			return "", errors.New("check the initial password file (one line, 10–72 bytes)")
+			return "", fmt.Errorf("check the initial password file (one line, %d–72 bytes)", minBytes)
 		}
 		password = strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 	}
 	if password == "" {
 		return "", errors.New("provide ACM_INITIAL_PASSWORD_FILE or ACM_INITIAL_PASSWORD")
 	}
-	if len(password) < 10 || len(password) > 72 || strings.ContainsAny(password, "\r\n\x00") {
-		return "", errors.New("initial password must be one line of 10–72 bytes")
+	if len(password) < minBytes || len(password) > 72 || strings.ContainsAny(password, "\r\n\x00") {
+		return "", fmt.Errorf("initial password must be one line of %d–72 bytes", minBytes)
 	}
 	return password, nil
+}
+
+func initAdmin(ctx context.Context, pool *pgxpool.Pool, args []string) error {
+	flags := flag.NewFlagSet("init-admin", flag.ContinueOnError)
+	prior := flags.String("pending-code", "", "rename the only pending administrator before first use")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected init-admin arguments")
+	}
+	password, err := initialPassword(9)
+	if err != nil {
+		return err
+	}
+	if err := identity.InitializeAdmin(ctx, pool, *prior, password); err != nil {
+		return errors.New("cannot initialize admin: verify the initial password, available account code and whether an administrator is already in use")
+	}
+	slog.Info("initialized administrator", "code", identity.DefaultAdminCode, "require_change", true)
+	return nil
 }
 
 func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
@@ -51,7 +72,7 @@ func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 	if flags.NArg() != 0 || *role == "" || *code == "" || *name == "" {
 		return errors.New("provide -role, -code and -name")
 	}
-	password, err := initialPassword()
+	password, err := initialPassword(10)
 	if err != nil {
 		return err
 	}
@@ -72,7 +93,7 @@ func resetPassword(ctx context.Context, pool *pgxpool.Pool, args []string) error
 	if flags.NArg() != 0 || *code == "" {
 		return errors.New("provide -code")
 	}
-	password, err := initialPassword()
+	password, err := initialPassword(10)
 	if err != nil {
 		return err
 	}

@@ -202,7 +202,7 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Code = strings.TrimSpace(in.Code)
 	deny := func() { httpx.Error(w, r, 401, "INVALID_LOGIN", "队内编号或密码错误") }
-	if !validCode(in.Code) || !validPassword(in.Password) {
+	if !validCode(in.Code) || !acceptableSecret(in.Password, 9) {
 		deny()
 		return
 	}
@@ -219,7 +219,7 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	if !matches(in.Password, hash) || u.ID == 0 {
+	if !matches(in.Password, hash) || u.ID == 0 || !validCurrentSecret(u.Code, u.Role, u.MustChangePassword, in.Password) {
 		s.limited(r, in.Code, true)
 		deny()
 		return
@@ -286,7 +286,7 @@ func (s *service) password(w http.ResponseWriter, r *http.Request) {
 		failure(w, r, err)
 		return
 	}
-	if !validPassword(in.CurrentPassword) || !matches(in.CurrentPassword, old) {
+	if !validCurrentSecret(u.Code, u.Role, u.MustChangePassword, in.CurrentPassword) || !matches(in.CurrentPassword, old) {
 		s.limited(r, "password:"+u.Code, true)
 		httpx.Error(w, r, 422, "INVALID_PASSWORD", "原密码不正确")
 		return

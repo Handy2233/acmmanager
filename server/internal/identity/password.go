@@ -15,18 +15,34 @@ var errWeak = errors.New("密码需为 10 至 72 字节，不能全为空格")
 
 const prefix = "$argon2id$v=19$m=32768,t=2,p=1$"
 
+func acceptableSecret(s string, minBytes int) bool {
+	return len(s) >= minBytes && len(s) <= 72 && strings.TrimSpace(s) != "" && utf8.ValidString(s)
+}
 func validPassword(s string) bool {
-	return len(s) >= 10 && len(s) <= 72 && strings.TrimSpace(s) != "" && utf8.ValidString(s)
+	return acceptableSecret(s, 10)
+}
+
+// Only a pending installation administrator may use a nine-byte temporary
+// secret. User-chosen passwords and all other account policies are unchanged.
+func validCurrentSecret(code, role string, pending bool, raw string) bool {
+	if code == DefaultAdminCode && role == "admin" && pending {
+		return acceptableSecret(raw, 9)
+	}
+	return validPassword(raw)
 }
 
 func hashPassword(password string) (string, error) {
 	if !validPassword(password) {
 		return "", errWeak
 	}
+	return encodePassword(password), nil
+}
+
+func encodePassword(password string) string {
 	var salt [16]byte
 	rand.Read(salt[:])
 	sum := argon2.IDKey([]byte(password), salt[:], 2, 32768, 1, 32)
-	return prefix + base64.RawStdEncoding.EncodeToString(salt[:]) + "$" + base64.RawStdEncoding.EncodeToString(sum), nil
+	return prefix + base64.RawStdEncoding.EncodeToString(salt[:]) + "$" + base64.RawStdEncoding.EncodeToString(sum)
 }
 
 // Only accept parameters issued by this service. Use the same cost even for
