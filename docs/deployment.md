@@ -47,7 +47,9 @@ docker compose run --rm --no-deps app migrate
 
 首次启动会建立 `acm_app` 作为业务数据库所有者，用于迁移和应用连接。它没有集群超级用户、创建角色或创建数据库的权限。健康检查会验证该账号能够以密码连接 `ACM_DB_NAME` 指定的数据库，切换到已还原的数据库后也检查新库。
 
-只对已经人工完整执行原始 `db/schema.sql` 与 `db/metrics.sql`、尚未建立迁移记录的旧库，在核对结构和备份后使用 `app migrate -adopt-baseline`。新数据库直接运行普通迁移。已应用的 SQL 保持不变，后续变更新增迁移文件。
+只对已经人工完整执行原始 `db/schema.sql` 与 `db/metrics.sql`、尚未建立迁移记录的旧库，在核对结构和备份后使用 `app migrate -adopt-baseline`。新数据库直接运行普通迁移。已应用的 SQL 保持不变，后续变更在 `db/migrations/` 中按文件名顺序追加。
+
+`serve` 和 `create-user` 启动时均会只读核对数据库迁移记录与当前版本的 SQL 文件。出现待执行文件时，在备份后执行 `migrate`。如果记录有缺口、校验值不一致或数据库版本超前，请核对应用版本与恢复库，保留现有记录。独立运行二进制时默认从工作目录的 `db/` 读取文件，可用 `ACM_DB_DIR` 指定同一版本的数据库目录。
 
 ### 3. 创建负责人与教练
 

@@ -86,6 +86,12 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	source := os.DirFS(env("ACM_DB_DIR", "db"))
+	if command != "migrate" {
+		if err := store.CheckSchema(ctx, pool, source); err != nil {
+			return err
+		}
+	}
 	switch command {
 	case "migrate":
 		set := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -96,7 +102,7 @@ func run() error {
 		if set.NArg() != 0 {
 			return errors.New("unexpected migration arguments")
 		}
-		if err := store.Migrate(ctx, pool, os.DirFS(env("ACM_DB_DIR", "db")), registry.List(), *adopt); err != nil {
+		if err := store.Migrate(ctx, pool, source, registry.List(), *adopt); err != nil {
 			return err
 		}
 		slog.Info("database ready")
@@ -141,10 +147,6 @@ func createUser(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 }
 
 func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry) error {
-	var ready bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM schema_migration WHERE name='migrations/003_publication.sql')`).Scan(&ready); err != nil || !ready {
-		return errors.New("database not initialized, run acm migrate")
-	}
 	secure, err := toggle("ACM_SECURE_COOKIE", true)
 	if err != nil {
 		return err
