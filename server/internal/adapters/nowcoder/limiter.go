@@ -25,7 +25,9 @@ func newLimiter(interval time.Duration) *limiter {
 	return &limiter{queue: make(chan struct{}, 1), interval: interval}
 }
 
-func (l *limiter) wait(ctx context.Context) error {
+// Keep the turn while revalidating the grant, not while reading the HTTP
+// response. A slow check must not consume the gap between request starts.
+func (l *limiter) start(ctx context.Context, check func(context.Context) error) error {
 	select {
 	case l.queue <- struct{}{}:
 		defer func() { <-l.queue }()
@@ -33,19 +35,39 @@ func (l *limiter) wait(ctx context.Context) error {
 		return ctx.Err()
 	}
 	for {
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+		if check != nil {
+			if err := check(ctx); err != nil {
+				return err
+			}
+		}
 		l.mu.Lock()
 		if err := ctx.Err(); err != nil {
 			l.mu.Unlock()
 			return err
 		}
 		now := time.Now()
-		delay := l.next.Sub(now)
-		if delay <= 0 {
+		if !l.next.After(now) {
 			l.next = now.Add(l.interval)
 			l.mu.Unlock()
 			return nil
 		}
 		l.mu.Unlock()
+		// An earlier request reported a 429 during the grant check.
+		// Revalidate again after the new pause.
+	}
+}
+
+func (l *limiter) wait(ctx context.Context) error {
+	for {
+		l.mu.Lock()
+		delay := time.Until(l.next)
+		l.mu.Unlock()
+		if delay <= 0 {
+			return ctx.Err()
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():

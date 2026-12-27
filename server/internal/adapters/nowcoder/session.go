@@ -2,6 +2,7 @@ package nowcoder
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 type session struct {
 	expectedUID int64
 	cookies     []*http.Cookie
+	recheck     func(context.Context) error
 }
 
 const maxSessionBytes = 8192
@@ -49,7 +51,7 @@ func (c *Client) session(access *platform.Access) (session, error) {
 		if err != nil {
 			return auth, err
 		}
-		return session{expectedUID: uid, cookies: cookies}, nil
+		return session{expectedUID: uid, cookies: cookies, recheck: access.Check}, nil
 	}
 	if c.sessionFile == "" {
 		return auth, nil

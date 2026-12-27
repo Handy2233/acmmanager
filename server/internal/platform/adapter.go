@@ -62,6 +62,8 @@ type ScheduledContest struct {
 type Access struct {
 	ExternalKey string `json:"-"`
 	Session     []byte `json:"-"`
+	// Recheck a grant after waiting for rate limits and before each page.
+	Check func(context.Context) error `json:"-"`
 }
 
 func (Access) String() string   { return "[redacted]" }

@@ -73,8 +73,12 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	for _, cookie := range auth.cookies {
 		req.AddCookie(cookie)
 	}
-	if err := c.limit.wait(ctx); err != nil {
-		return nil, err
+	if err := c.limit.start(ctx, auth.recheck); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		// A grant check may contain storage details. Never forward it.
+		return nil, expired
 	}
 	response, err := c.http.Do(req)
 	if err != nil {
