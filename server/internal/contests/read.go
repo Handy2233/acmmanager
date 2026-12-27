@@ -3,35 +3,38 @@ package contests
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"acmmanager/server/internal/httpx"
+	"acmmanager/server/internal/performance"
 )
 
 type contest struct {
-	ID                  string      `json:"id"`
-	EventKey            string      `json:"eventKey"`
-	Title               string      `json:"title"`
-	Platform            string      `json:"platform"`
-	ExternalKey         string      `json:"externalKey"`
-	Format              string      `json:"format"`
-	Kind                string      `json:"kind"`
-	Ruleset             string      `json:"ruleset"`
-	StartsAt            time.Time   `json:"startsAt"`
-	EndsAt              time.Time   `json:"endsAt"`
-	Phase               string      `json:"phase"`
-	ProblemListVerified bool        `json:"problemListVerified"`
-	Expected            int         `json:"expected"`
-	Present             int         `json:"present"`
-	Pending             int         `json:"pending"`
-	ResultCount         int         `json:"resultCount"`
-	MyAttendance        *string     `json:"myAttendance"`
-	Discovered          bool        `json:"discovered"`
-	Series              string      `json:"series"`
-	Collection          *collection `json:"collection,omitempty"`
-	MyResult            *result     `json:"myResult" db:"-"`
+	ID                  string            `json:"id"`
+	EventKey            string            `json:"eventKey"`
+	Title               string            `json:"title"`
+	Platform            string            `json:"platform"`
+	ExternalKey         string            `json:"externalKey"`
+	Format              string            `json:"format"`
+	Kind                string            `json:"kind"`
+	Ruleset             string            `json:"ruleset"`
+	StartsAt            time.Time         `json:"startsAt"`
+	EndsAt              time.Time         `json:"endsAt"`
+	Phase               string            `json:"phase"`
+	ProblemListVerified bool              `json:"problemListVerified"`
+	Expected            int               `json:"expected"`
+	Present             int               `json:"present"`
+	Pending             int               `json:"pending"`
+	ResultCount         int               `json:"resultCount"`
+	MyAttendance        *string           `json:"myAttendance"`
+	Discovered          bool              `json:"discovered"`
+	Series              string            `json:"series"`
+	Collection          *collection       `json:"collection,omitempty"`
+	Scoring             *performance.Rule `json:"scoring,omitempty" db:"-"`
+	MyResult            *result           `json:"myResult" db:"-"`
 }
 
 type collection struct {
@@ -192,6 +195,19 @@ func (s *service) get(w http.ResponseWriter, r *http.Request, id int64) {
 		}
 		if id != 0 && len(list) == 0 {
 			return missing()
+		}
+		ids := make([]int64, len(list))
+		for i, c := range list {
+			ids[i], _ = strconv.ParseInt(c.ID, 10, 64)
+		}
+		rules, err := performance.Rules(ctx, tx, ids, viewer == 0)
+		if err != nil {
+			return err
+		}
+		for i, k := range ids {
+			if rule, ok := rules[k]; ok {
+				list[i].Scoring = &rule
+			}
 		}
 		if id == 0 && viewer == 0 {
 			response = list

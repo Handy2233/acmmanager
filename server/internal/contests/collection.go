@@ -58,6 +58,15 @@ func capture(ctx context.Context, tx pgx.Tx, contestID int64, board platform.Sta
 			return nil, snapshot{}, err
 		}
 	}
+	// The upstream ceiling is a fact about the paper, independent of a
+	// coach's override. Never silently change a finalized event's basis.
+	if phase != "final" && board.FullScore != nil && (board.Ruleset == "ioi" || board.Ruleset == "oi") {
+		if _, err = tx.Exec(ctx, `UPDATE contest SET platform_full_score=$2
+             WHERE id=$1 AND platform_full_score IS DISTINCT FROM $2
+               AND ruleset IN ('ioi','oi')`, contestID, *board.FullScore); err != nil {
+			return nil, snapshot{}, err
+		}
+	}
 	t, err := loadTarget(ctx, tx, code, idString(contestID), sourceData{Kind: "results", ContestID: contestID})
 	if err != nil {
 		return nil, snapshot{}, err

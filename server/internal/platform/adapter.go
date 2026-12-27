@@ -65,6 +65,7 @@ type Standings struct {
 	Limited                bool
 	Subset                 bool // intentional school or group filter
 	RankCount              *int
+	FullScore              *float64 // reliable maximum for a point-based contest only
 }
 
 type ContestProblem struct {
