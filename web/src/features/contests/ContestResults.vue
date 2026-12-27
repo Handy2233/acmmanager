@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronRight, Search } from '@lucide/vue'
+import { ChevronRight, Download, Search } from '@lucide/vue'
 import type { Member } from '../../api/types'
 import { memberName } from '../../shared/members'
+import { downloadCsv } from '../../shared/csv'
+import { timestamp } from '../../shared/format'
 import Dialog from '../../components/Dialog.vue'
 import Feedback from '../../components/Feedback.vue'
-import { statuses, type ContestDetail, type Result } from './types'
+import { displayPhase, outcomes, statuses, type ContestDetail, type Result } from './types'
 import ResultFacts from './ResultFacts.vue'
 import ProblemMatrix from './ProblemMatrix.vue'
 
@@ -27,6 +29,26 @@ const visible = computed(() => roster.value.filter(row =>
   (!missing.value || !row.result) &&
   [row.name, row.result?.entryKey].some(v => v?.toLowerCase().includes(text.value.trim().toLowerCase())),
 ))
+
+// Export only the displayed rows and identify people by team code. External
+// usernames and internal account data do not belong in a reconciliation sheet.
+function exportRows() {
+  const { contest, problems } = props.detail
+  const codes = new Map(props.members.map(m => [m.id,m.code]))
+  const header = ['比赛','平台','比赛编号','开赛时间（北京时间）','比赛状态','队内编号','出勤','成绩记录','队内排名','平台排名','通过','得分','罚时（分）',
+    ...problems.flatMap(p => [p.label + ' 结果', p.label + ' 得分'])]
+  const rows = visible.value.map(({id,result:r,attendance}) => {
+    const cells = new Map(r?.cells.map(cell => [cell.label,cell]))
+    return [contest.title,contest.platform,contest.externalKey,timestamp(contest.startsAt),displayPhase(contest),
+      codes.get(id) ?? '队员 #' + id,attendance ? statuses[attendance] : '待核',r ? '有成绩' : '缺成绩',
+      r?.teamRank,r?.rank,r?.solved,r?.score,r?.penaltyMinutes,
+      ...problems.flatMap(p => {
+        const cell = cells.get(p.label)
+        return [cell ? outcomes[cell.outcome] : '未知',cell?.score]
+      })]
+  })
+  downloadCsv(`场次对账-${contest.id}.csv`, [header,...rows])
+}
 </script>
 
 <template>
@@ -34,6 +56,7 @@ const visible = computed(() => roster.value.filter(row =>
     <div class="card-head">
       <h2>成绩与出勤<span class="badge">{{ roster.length }}</span></h2>
       <div class="row">
+        <button type="button" class="text-button" :disabled="!visible.length" @click="exportRows" title="仅导出当前筛选的队员，以队内编号标识"><Download />导出对账表</button>
         <label class="row hint"><input type="checkbox" v-model="missing">仅看缺成绩</label>
         <label class="search"><Search /><input type="search" v-model="text" placeholder="搜索队员或参赛标识" aria-label="搜索队员或参赛标识"></label>
       </div>

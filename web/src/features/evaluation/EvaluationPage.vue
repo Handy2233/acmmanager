@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, Search } from '@lucide/vue'
+import { ArrowRight, Download, Search } from '@lucide/vue'
 import { get, isCoach, user } from '../../api/client'
 import { memberList, memberName } from '../../shared/members'
+import { downloadCsv } from '../../shared/csv'
+import { shiftDay, timestamp } from '../../shared/format'
 import { useResource } from '../../shared/state'
 import Feedback from '../../components/Feedback.vue'
 import { daysBetween, lastDays, rangeQuery, rateText, type Assessment, type Growth, type Overview } from './types'
@@ -53,6 +55,24 @@ const individual = useResource(async signal => {
 const rows = computed(() => (team.data.value?.members ?? []).filter(r =>
   personName(r.memberId).toLowerCase().includes(query.value.trim().toLowerCase()),
 ))
+
+function exportRows() {
+  const report = team.data.value
+  if (!report || !isCoach.value || !rows.value.length) return
+  const codes = new Map(people.data.value?.map(m => [m.id,m.code]))
+  const {from,until,asOf,ruleVersion} = report.meta
+  const through = shiftDay(until,-1)
+  const header = ['起始日','结束日（含）','统计时间（北京时间）','规则版本','队内编号','日常训练记录','已记录首解','已记录活跃天数','训练赛',
+    '出席','应到（扣除请假）','已请假','出勤待核','出勤率','按期完成','到期任务（扣除豁免）','已豁免','任务待核','任务按期完成率']
+  const values = rows.value.map(r => {
+    const {attendance:a,tasks:t} = r
+    return [from,through,timestamp(asOf),ruleVersion,codes.get(r.memberId) ?? '队员 #' + r.memberId,
+      r.hasPracticeData ? '有核实依据' : '暂无记录',r.hasPracticeData ? r.firstSolves : null,
+      r.hasPracticeData ? r.activeDays : null,r.contests,
+      a.met,a.eligible,a.excused,a.unknown,rateText(a),t.met,t.eligible,t.excused,t.unknown,rateText(t)]
+  })
+  downloadCsv(`训练对账-${from}-${through}.csv`, [header,...values])
+}
 </script>
 
 <template>
@@ -79,7 +99,10 @@ const rows = computed(() => (team.data.value?.members ?? []).filter(r =>
         <section class="card">
           <div class="card-head">
             <h2>队员明细<span class="badge">{{ rows.length }}</span></h2>
-            <label class="search"><Search /><input v-model="query" aria-label="搜索队员" type="search" placeholder="搜索姓名或队内编号"></label>
+            <div class="row">
+              <button class="text-button" type="button" :disabled="!rows.length" @click="exportRows" title="仅导出当前筛选的队员，以队内编号标识"><Download />导出对账表</button>
+              <label class="search"><Search /><input v-model="query" aria-label="搜索队员" type="search" placeholder="搜索姓名或队内编号"></label>
+            </div>
           </div>
           <Feedback v-if="!rows.length" empty="当前没有符合条件的队员。" />
           <div v-else class="table-scroll">

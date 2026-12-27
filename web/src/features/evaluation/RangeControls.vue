@@ -11,7 +11,15 @@ const from = ref('')
 const through = ref('')
 const error = ref('')
 const options = [7,28,90]
+function lastWeek() {
+  const day = today()
+  const weekday = new Date(day + 'T00:00:00Z').getUTCDay() || 7
+  const until = shiftDay(day,1-weekday)
+  return { from: shiftDay(until,-7), until }
+}
 const current = computed(() => {
+  const week = lastWeek()
+  if (period.value.from === week.from && period.value.until === week.until) return 'last-week'
   const n = daysBetween(period.value)
   return options.includes(n) && period.value.until === lastDays(n).until ? String(n) : 'custom'
 })
@@ -21,7 +29,7 @@ function choose(e: Event) {
     open()
     input.value = current.value
   } else {
-    period.value = lastDays(Number(input.value))
+    period.value = input.value === 'last-week' ? lastWeek() : lastDays(Number(input.value))
   }
 }
 function open() {
@@ -49,6 +57,7 @@ function apply() {
       <button class="calendar" aria-label="设置统计日期" @click="open"><CalendarDays /></button>
       <select aria-label="统计周期" :value="current" @change="choose">
         <option v-for="d in options" :key="d" :value="d">近 {{ d }} 天</option>
+        <option value="last-week">上周</option>
         <option value="custom">自定义</option>
       </select>
     </div>

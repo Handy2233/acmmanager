@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Download, FileCheck2, FileSpreadsheet } from '@lucide/vue'
 import { post } from '../api/client'
 import type { ImportKind, ImportPreview, Platform, Resource } from '../api/types'
+import { downloadCsv } from '../shared/csv'
 import { notify, useAction } from '../shared/state'
 import Dialog from './Dialog.vue'
 
@@ -46,18 +47,8 @@ const sets = computed(() => {
 })
 
 function download() {
-  const csvField = (v: string) => {
-    const text = /^[=+\-@\t\r\n]/.test(v) ? "'" + v : v
-    return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"','""') + '"' : text
-  }
   const rows = [fields[kind.value], ...(props.templates?.[kind.value] ?? [])]
-  const body = rows.map(row => row.map(csvField).join(',')).join('\r\n') + '\r\n'
-  const url = URL.createObjectURL(new Blob(['\uFEFF',body], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${props.platform.code}-${props.scopeKey}-${kind.value}.csv`
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+  downloadCsv(`${props.platform.code}-${props.scopeKey}-${kind.value}.csv`, rows)
 }
 
 function selectFile(event: Event) {
