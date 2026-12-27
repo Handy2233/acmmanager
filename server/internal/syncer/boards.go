@@ -49,8 +49,9 @@ func (s *Service) claimBoard(ctx context.Context, code string) (*boardClaim, err
                    OR ($3::boolean AND a.fetched_at<now()-CASE WHEN c.ends_at>now()-interval '2 days'
                          THEN interval '1 hour' ELSE interval '1 day' END))
               AND NOT EXISTS (
-                   SELECT FROM collector_run r WHERE r.contest_id=c.id AND r.status='stale'
-                     AND r.started_at>=u.latest AND r.observed_at>now()-interval '15 minutes'
+                   SELECT FROM collector_run r WHERE r.contest_id=c.id AND r.status IN ('stale','reduced')
+                     AND r.started_at>=u.latest AND r.observed_at>now()-
+                         CASE WHEN r.status='reduced' THEN interval '1 day' ELSE interval '15 minutes' END
                      AND (a.fetched_at IS NULL OR r.observed_at>a.fetched_at)
               )
               AND (a.attempted_at IS NULL OR a.attempted_at<=a.fetched_at OR
@@ -102,7 +103,7 @@ func (s *Service) finishBoard(ctx context.Context, item boardClaim, round collec
 			return err
 		}
 		if rejected := decision.Rejected; rejected != nil {
-			if rejected.Stale {
+			if rejected.PreserveCache {
 				// Preserve a previously usable snapshot without stamping
 				// the rejected response as the most recent successful fetch.
 				if item.hadCache {

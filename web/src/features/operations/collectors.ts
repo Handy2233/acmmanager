@@ -22,6 +22,7 @@ export const outcomes = {
   conflict:{label:'存在冲突',tone:'bad'},
   failed:{label:'失败',tone:'bad'},
   stale:{label:'版本过旧',tone:'warn'},
+  reduced:{label:'范围受限，保留原榜',tone:'warn'},
 }
 
 export interface Collector {
@@ -46,6 +47,7 @@ export interface Observation {
   platform: string
   observedAt: string
   updatedAt: string | null
+  origin: 'unknown' | 'leader' | 'standard'
   total: number
   success: number
   failed: number

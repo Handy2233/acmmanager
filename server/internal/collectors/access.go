@@ -66,6 +66,7 @@ type runInfo struct {
 	Platform   string     `json:"platform"`
 	ObservedAt time.Time  `json:"observedAt"`
 	UpdatedAt  *time.Time `json:"updatedAt"`
+	Origin     string     `json:"origin"`
 	Total      int        `json:"total"`
 	Success    int        `json:"success"`
 	Failed     int        `json:"failed"`
@@ -110,7 +111,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	for i := range sources {
 		s.describe(&sources[i])
 	}
-	history, err := s.db.Query(ctx, `SELECT c.id,c.title,c.platform,r.observed_at,r.updated_at,
+	history, err := s.db.Query(ctx, `SELECT c.id,c.title,c.platform,r.observed_at,r.updated_at,r.origin,
         r.total,r.success,r.total-r.success,r.conflicts,r.duplicates,r.method,r.status
         FROM collector_run r JOIN contest c ON c.id=r.contest_id
         WHERE $1::bigint=0 OR EXISTS(SELECT FROM contest_automation a WHERE a.contest_id=c.id)

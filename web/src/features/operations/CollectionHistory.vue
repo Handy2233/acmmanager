@@ -9,7 +9,7 @@ import { methods, outcomes, type Observation } from './collectors'
 
 const props = defineProps<{ recent: Observation[] }>()
 const attention = ref(false)
-const rows = computed(() => props.recent.filter(r => !attention.value || r.status !== 'success' || r.conflicts || r.failed))
+const rows = computed(() => props.recent.filter(r => !attention.value || r.status !== 'success' || r.method === 'consensus' || r.conflicts || r.failed))
 </script>
 
 <template>
@@ -18,7 +18,7 @@ const rows = computed(() => props.recent.filter(r => !attention.value || r.statu
       <h2>多来源榜单记录<span class="badge">{{ rows.length }}</span></h2>
       <label v-if="recent.length" class="row hint"><input type="checkbox" v-model="attention">只看异常</label>
     </div>
-    <p class="pad-bottom hint">平台版本时间来自榜单本身，系统采集时间记录服务端读取榜单的时刻。两个时间均按北京时间显示。</p>
+    <p class="pad-bottom hint">平台版本时间来自榜单本身，系统采集时间记录服务端读取榜单的时刻。均为北京时间。冲突数只统计未能解决的分歧，多数一致的记录也会列入异常供复核。</p>
     <Feedback v-if="!rows.length" :empty="attention ? '近期没有异常记录。' : '尚无多来源榜单采集记录。'" />
     <div v-else class="table-scroll">
       <table class="responsive">
@@ -35,6 +35,7 @@ const rows = computed(() => props.recent.filter(r => !attention.value || r.statu
               </div>
             </td>
             <td data-title="来源"><div class="state">
+              <span class="mini">{{ r.origin === 'leader' ? '组长授权' : r.origin === 'standard' ? '常规采集' : '来源未记录' }}</span>
               <span>成功 {{ r.success }} / {{ r.total }}</span>
               <p class="mini" :class="{error:r.failed}">失败 {{ r.failed }}</p>
             </div></td>

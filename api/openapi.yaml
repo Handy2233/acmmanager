@@ -1695,7 +1695,7 @@ components:
         succeededAt: { type: string, format: date-time, nullable: true }
     CollectionSummary:
       type: object
-      required: [contestId, title, platform, observedAt, updatedAt, total, success, failed, conflicts, duplicates, method, status]
+      required: [contestId, title, platform, observedAt, updatedAt, origin, total, success, failed, conflicts, duplicates, method, status]
       additionalProperties: false
       properties:
         contestId: { $ref: '#/components/schemas/Id' }
@@ -1703,6 +1703,10 @@ components:
         platform: { $ref: '#/components/schemas/PlatformCode' }
         observedAt: { type: string, format: date-time, description: 本次采集的本地观察时间 }
         updatedAt: { type: string, format: date-time, nullable: true, description: 平台提供的可信榜单版本时间，未知为 null }
+        origin:
+          type: string
+          enum: [unknown, leader, standard]
+          description: 依次为旧记录来源未知、使用组长授权、使用常规采集来源
         total: { type: integer, minimum: 1, description: 本轮来源总数 }
         success: { type: integer, minimum: 0, description: 采集成功的来源数 }
         failed: { type: integer, minimum: 0, description: 采集失败的来源数 }
@@ -1711,11 +1715,11 @@ components:
         method:
           type: string
           enum: [single, latest, consensus, unanimous, complementary, conflict, none]
-          description: 依次为单来源、可信最新版本、严格多数、一致、互补、冲突和无可用来源
+          description: 依次为单来源、可信最新版本、严格多数、一致、互补、冲突和未采纳
         status:
           type: string
-          enum: [success, partial, conflict, failed, stale]
-          description: 依次为成功、部分成功、冲突待核、失败和版本过旧
+          enum: [success, partial, conflict, failed, stale, reduced]
+          description: 依次为成功、部分成功、冲突待核、失败、版本过旧和可见范围缩小而保留原榜
     ContestFeed:
       type: object
       required: [platform, enabled, intervalSeconds, checkedAt, syncedAt, eventCount, error, refreshing]

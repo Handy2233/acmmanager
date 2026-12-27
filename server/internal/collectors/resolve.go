@@ -18,9 +18,9 @@ import (
 // Rejection is a safe, expected outcome of an observation, distinct from a
 // database error. Callers commit its diagnostic record, never a new result.
 type Rejection struct {
-	Message string
-	Retry   bool
-	Stale   bool
+	Message       string
+	Retry         bool
+	PreserveCache bool
 }
 
 func (e *Rejection) Error() string               { return e.Message }
@@ -46,7 +46,7 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 	}
 	var latestStart, latestVersion *time.Time
 	err := tx.QueryRow(ctx, `SELECT max(started_at),max(updated_at) FILTER(WHERE status IN ('success','partial'))
-        FROM collector_run WHERE contest_id=$1 AND status<>'stale'`, contestID).Scan(&latestStart, &latestVersion)
+        FROM collector_run WHERE contest_id=$1 AND status NOT IN ('stale','reduced')`, contestID).Scan(&latestStart, &latestVersion)
 	if err != nil {
 		return Decision{}, err
 	}
@@ -55,6 +55,8 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 	var latest time.Time
 	var groups map[int64][]platform.Standings
 	var retry bool
+	origin := "leader"
+	var reduced bool
 	if direct {
 		// A fallback after all grants were revoked is still subject to the
 		// last accepted version. Never replace a dated board with an undated one.
@@ -62,7 +64,21 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 			return Decision{Board: r.Board}, nil
 		}
 		info.total, info.success = 1, 1
+		origin = "standard"
 		latest = r.Board.UpdatedAt
+		if r.Board.Limited && latest.IsZero() && latestVersion == nil {
+			// An undated, truncated public view cannot establish that a
+			// previously observed team member disappeared from the board.
+			err = tx.QueryRow(ctx, `SELECT EXISTS (
+			    SELECT FROM contest_automation a WHERE a.contest_id=$1
+			      AND a.board IS NOT NULL AND a.matched>0
+			      AND (NOT a.limited OR 'leader'=(
+			        SELECT origin FROM collector_run WHERE contest_id=$1 AND status IN ('success','partial')
+			        ORDER BY observed_at DESC,id DESC LIMIT 1)))`, contestID).Scan(&reduced)
+			if err != nil {
+				return Decision{}, err
+			}
+		}
 	} else {
 		groups, retry, err = s.revalidate(ctx, tx, r, &info)
 		if err != nil {
@@ -83,7 +99,10 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 	case latestStart != nil && r.started.Before(*latestStart) && (latestVersion == nil || !latest.After(*latestVersion)),
 		info.success > 0 && latestVersion != nil && latest.Before(*latestVersion):
 		info.status = "stale"
-		decision.Rejected = &Rejection{Message: "本轮数据早于已核实的版本，已保留较新结果", Stale: true}
+		decision.Rejected = &Rejection{Message: "本轮未能确认更新，已保留较新结果", PreserveCache: true}
+	case reduced:
+		info.status = "reduced"
+		decision.Rejected = &Rejection{Message: "当前榜单可见范围受限，无法确认更新，已保留原榜。请检查组长授权或补录终榜", PreserveCache: true}
 	case direct:
 		info.status, info.method = "success", "single"
 		if r.Board.Limited {
@@ -121,12 +140,12 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 			decision.Board.Notice = notice + decision.Board.Notice
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO collector_run(contest_id,started_at,updated_at,total,success,conflicts,duplicates,method,status)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, contestID, r.started, info.version, info.total, info.success, info.conflicts, info.duplicates, info.method, info.status)
+	_, err = tx.Exec(ctx, `INSERT INTO collector_run(contest_id,started_at,updated_at,total,success,conflicts,duplicates,method,status,origin)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, contestID, r.started, info.version, info.total, info.success, info.conflicts, info.duplicates, info.method, info.status, origin)
 	if err != nil {
 		return Decision{}, err
 	}
-	if decision.Rejected != nil && !decision.Rejected.Stale {
+	if decision.Rejected != nil && !decision.Rejected.PreserveCache {
 		// A conflict or total failure must not leave an older preview usable.
 		// Manual files, published scores and coach decisions are untouched.
 		if _, err = tx.Exec(ctx, `UPDATE contest_automation SET last_error=$2,attempted_at=clock_timestamp() WHERE contest_id=$1`, contestID, decision.Rejected.Message); err != nil {
