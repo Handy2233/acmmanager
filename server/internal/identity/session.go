@@ -51,6 +51,8 @@ func Routes(pool *pgxpool.Pool, registry *platform.Registry, secure bool, api *h
 	api.HandleFunc("POST /api/v1/password", s.password)
 	api.HandleFunc("GET /api/v1/members", s.members)
 	api.HandleFunc("POST /api/v1/members", s.create)
+	api.HandleFunc("POST /api/v1/members/batch/preview", s.batchMembers(false))
+	api.HandleFunc("POST /api/v1/members/batch/confirm", s.batchMembers(true))
 	api.HandleFunc("PATCH /api/v1/members/{id}", s.update)
 	api.HandleFunc("GET /api/v1/accounts", s.accounts)
 	api.HandleFunc("POST /api/v1/members/{id}/accounts", s.bind)
