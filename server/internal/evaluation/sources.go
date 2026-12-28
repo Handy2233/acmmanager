@@ -10,7 +10,7 @@ import (
 )
 
 type submissionSource struct {
-	MemberID, Platform          string
+	MemberID, Platform, Channel string
 	Start, End                  *time.Time
 	Accounts, Pending, Observed int
 }
@@ -27,7 +27,7 @@ type practiceEvidence struct {
 // when a member has more than one account on a platform.
 func practiceSources(ctx context.Context, tx pgx.Tx, id int64, from, until, asOf time.Time) (map[string]practiceEvidence, error) {
 	accounts, err := query[submissionSource](ctx, tx, `
-        SELECT a.member_id::text,a.platform,
+        SELECT a.member_id::text,a.platform,coalesce(b.channel,'api'),
                CASE WHEN bool_and(a.covered_from IS NOT NULL) THEN max(a.covered_from) END,
                CASE WHEN bool_and(a.covered_until IS NOT NULL) THEN min(least(a.covered_until,a.disabled_at)) END,
                count(DISTINCT a.id),count(s.external_id) FILTER (WHERE NOT s.is_final AND b.id IS NOT NULL),
@@ -37,19 +37,19 @@ func practiceSources(ctx context.Context, tx pgx.Tx, id int64, from, until, asOf
             AND s.submitted_at<=$4 AND (a.disabled_at IS NULL OR s.submitted_at<a.disabled_at)
         LEFT JOIN source_batch b ON b.id=s.batch_id AND b.phase='committed'
         WHERE ($1::bigint=0 OR a.member_id=$1) AND a.verified_at IS NOT NULL AND (a.disabled_at IS NULL OR a.disabled_at>$2)
-        GROUP BY a.member_id,a.platform
+        GROUP BY a.member_id,a.platform,coalesce(b.channel,'api')
         HAVING count(s.external_id)>0 OR count(a.covered_until)>0
-        ORDER BY a.platform`, id, from, until, asOf)
+        ORDER BY a.platform,coalesce(b.channel,'api')`, id, from, until, asOf)
 	if err != nil {
 		return nil, err
 	}
 	byMember := make(map[string]practiceEvidence)
 	for _, a := range accounts {
 		e := byMember[a.MemberID]
-		s := Source{Platform: a.Platform, Channel: "api", CoveredFrom: a.Start, CoveredUntil: a.End,
+		s := Source{Platform: a.Platform, Channel: a.Channel, CoveredFrom: a.Start, CoveredUntil: a.End,
 			Note: fmt.Sprintf("已核验账号 %d 个，本期已记录终判提交 %d 次，待判 %d 次。", a.Accounts, a.Observed, a.Pending)}
 		switch {
-		case a.Start == nil || a.End == nil || a.Start.After(*a.End):
+		case a.Channel == "file" || a.Start == nil || a.End == nil || a.Start.After(*a.End):
 			s.Status = "partial"
 			s.CoveredFrom, s.CoveredUntil = nil, nil
 		case !a.End.After(from) || !a.Start.Before(until):
