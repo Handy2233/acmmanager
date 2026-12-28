@@ -7,6 +7,7 @@ import type { AuditRecord } from './types'
 
 const {data,loading,error,reload}=useResource(signal=>get<AuditRecord[]>('/audit',signal))
 const labels: Record<string,string> = {
+  'practice.import':'导入训练提交',sync_practice:'同步练习汇总',
   request_sync:'发起同步',sync_account:'同步提交','feed.refresh':'刷新赛程','contest.create':'创建训练赛','contest.update':'更新赛况',
   'contest.attendance':'核对出勤','contest.roster':'调整应到名单','contest.scoring':'调整比赛计分',
   'collector.enable':'开启采集授权','collector.revoke':'撤销采集授权','collector.install':'配置采集授权',

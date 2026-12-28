@@ -76,7 +76,7 @@ const disclosed = computed(() => data.value?.daily.filter(d => d.profilePassed !
           <span class="mini">{{ data.from }} 至 {{ data.through }} · 截至 {{ timestamp(data.asOf) }}</span>
         </div>
         <dl class="metrics">
-          <div v-for="[name,value] in metrics" :key="name"><dt>{{ name }}</dt><dd>{{ value.toLocaleString() }}</dd></div>
+          <div v-for="[name,value] in metrics" :key="name"><dt>{{ name }}</dt><dd>{{ luogu && !data.stats.submissions ? '—' : value.toLocaleString() }}</dd></div>
         </dl>
         <div class="pad-bottom flow">
           <div class="row">
@@ -92,7 +92,7 @@ const disclosed = computed(() => data.value?.daily.filter(d => d.profilePassed !
     <template v-if="data && !error && !loading">
       <div class="insights" :class="{dual:luogu}">
         <div class="card pad">
-          <PracticeTrend v-if="data.stats.submissions && data.daily.length" :days="data.daily" />
+          <PracticeTrend v-if="data.daily.length && (data.stats.submissions || disclosed.length)" :days="data.daily" />
           <Feedback v-else empty="本期暂无已收录的提交，无法据此判断是否训练。" />
         </div>
         <section class="card pad flow profile" v-if="luogu">
