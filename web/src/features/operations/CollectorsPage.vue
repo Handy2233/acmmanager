@@ -17,6 +17,12 @@ const {data,error,loading,reload} = useResource(signal => get<Collectors>('/coll
 const catalog = useResource(signal => get<Platform[]>('/platforms',signal))
 const platforms = computed(() => catalog.data.value ?? [])
 const platformName = (code: string) => platforms.value.find(p => p.code === code)?.name ?? code
+function scope(code: string) {
+  const p = platforms.value.find(item => item.code === code)
+  if (!p && code === 'luogu') return '比赛榜单和可见的练习主页统计'
+  if (p?.collectorPractice) return p.collectorStandings ? '比赛榜单和可见的练习主页统计' : '可见的练习主页统计'
+  return '比赛榜单'
+}
 const own = (source: Collector) => isLeader.value && user.value?.id === source.memberId
 const sources = computed(() => data.value?.sources.filter(s => own(s) || isAdmin.value || isCoach.value) ?? [])
 const enabled = computed(() => sources.value.filter(s => s.enabled).length)
@@ -69,12 +75,14 @@ function change() {
       </div>
       <div class="flow pad-bottom">
         <p class="hint">
-          <template v-if="data.platforms.length">支持{{ data.platforms.map(platformName).join('、') }}比赛榜单。</template>
-          仅组长本人可以授权已核验的账号。部署人员按授权编号在服务器配置专用文件后，校队服务可使用该账号读取榜单。
+          仅组长本人可以授权已核验的账号。部署人员按授权编号在服务器配置专用文件后，校队服务可按以下范围采集。
           <template v-if="isAdmin">管理员可以撤销授权。</template>
           <template v-else-if="isCoach">教练可以查看状态和复核榜单。</template>
           <template v-else>可随时撤销授权。</template>
         </p>
+        <div class="row" v-if="data.platforms.length">
+          <span class="mini" v-for="code in data.platforms" :key="code"><strong>{{ platformName(code) }}</strong> · {{ scope(code) }}</span>
+        </div>
         <p v-if="!data.configured && data.platforms.length" class="notice warn">服务端尚未完成授权配置。可以先登记授权，待部署人员完成配置后再采集。</p>
         <div v-if="catalog.error.value" class="notice warn row between">
           <span>暂时无法读取平台目录，授权管理仍可使用。</span>
@@ -101,7 +109,8 @@ function change() {
               <td data-title="采集状态">
                 <div class="wrap">
                   <span class="tag" :class="sourceStatus[s.status]?.tone">{{ sourceStatus[s.status]?.label ?? '状态未知' }}</span>
-                  <p class="mini hint-text" v-if="sourceStatus[s.status]?.hint">{{ sourceStatus[s.status].hint }}</p>
+                  <p class="mini hint-text" v-if="s.status === 'limited' && s.platform === 'luogu'">部分榜单或练习统计不可见。</p>
+                  <p class="mini hint-text" v-else-if="sourceStatus[s.status]?.hint">{{ sourceStatus[s.status].hint }}</p>
                 </div>
               </td>
               <td data-title="最近检查">{{ timestamp(s.checkedAt) }}</td>
@@ -129,11 +138,12 @@ function change() {
       :caption="selected.displayName + ' · ' + platformName(selected.platform)" @close="selected = undefined">
       <div class="flow">
         <template v-if="selected.enabled">
-          <p>撤销后，校队服务会停止使用此账号采集榜单。平台账号绑定和历史比赛记录保留。</p>
+          <p>撤销后，校队服务会停止使用此账号采集{{ scope(selected.platform) }}。平台账号绑定和历史记录保留。</p>
           <p class="notice warn">原授权编号及文件将失效。再次开启时，须按新的授权编号重新配置。</p>
         </template>
         <template v-else>
-          <p>授权校队服务使用你的{{ platformName(selected.platform) }}账号 <strong>{{ selected.externalKey }}</strong> 读取比赛榜单，用于核对校队参赛记录。</p>
+          <p>授权校队服务使用你的{{ platformName(selected.platform) }}账号 <strong>{{ selected.externalKey }}</strong> 读取{{ scope(selected.platform) }}，用于核对校队训练记录。</p>
+          <p v-if="selected.platform === 'luogu'" class="hint">授权不包含逐条提交记录。主页统计仅供核对。</p>
           <p class="notice">确认后会生成授权编号。请交由部署人员在服务器上配置专用授权文件。可随时在此撤销。</p>
         </template>
         <p v-if="saveError" role="alert" class="notice error">{{ saveError }}</p>

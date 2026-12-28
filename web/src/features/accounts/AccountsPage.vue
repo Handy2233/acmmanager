@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { Activity, Link2, Plus, Search, ShieldCheck } from '@lucide/vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Activity, FileUp, Link2, Plus, Search, ShieldCheck } from '@lucide/vue'
 import { get, isCoach, isLeader, post, remove, user } from '../../api/client'
 import type { Account, Platform, Resource } from '../../api/types'
 import { notify, useAction, useResource } from '../../shared/state'
@@ -9,9 +9,13 @@ import { activeMembers, memberList, memberName } from '../../shared/members'
 import { timestamp } from '../../shared/format'
 import Feedback from '../../components/Feedback.vue'
 import Dialog from '../../components/Dialog.vue'
+import PlatformBadge from '../../components/PlatformBadge.vue'
 import SyncButton from './SyncButton.vue'
+import PracticeDetails from './PracticeDetails.vue'
+import PracticeImport from './PracticeImport.vue'
 
 const route = useRoute()
+const router = useRouter()
 const member = ref('')
 const query = ref('')
 const onlyPending = ref(false)
@@ -24,7 +28,7 @@ const { data, error, loading, reload } = useResource(async signal => {
   ])
   return { accounts, platforms, people }
 })
-const all = computed(() => data.value?.accounts ?? [])
+const all = computed(() => data.value?.accounts.filter(a => isCoach.value || a.memberId === user.value?.id) ?? [])
 const platforms = computed(() => data.value?.platforms ?? [])
 const people = computed(() => activeMembers(data.value?.people ?? []))
 const options = computed(() => platforms.value.filter(p => p.bindAccount))
@@ -32,6 +36,14 @@ const identity = (id: string) => memberName(data.value?.people ?? [], id)
 const platformInfo = (code: string) => platforms.value.find(p => p.code === code)
 const platformName = (code: string) => platformInfo(code)?.name ?? code
 const pending = computed(() => all.value.filter(a => !a.verified).length)
+const importing = ref(false)
+const canImport = computed(() => isCoach.value && !!platformInfo('luogu'))
+const canAnalyze = (a: Account) => a.verified && (a.platform === 'luogu' || a.platform === 'codeforces')
+const detail = computed(() => all.value.find(a => a.id === route.query.practice && canAnalyze(a)))
+function viewPractice(id?: string) {
+  importing.value = false
+  void router.push({path:'/accounts',query:{...route.query,practice:id}})
+}
 const filtered = computed(() => all.value.filter(a =>
   (!member.value || a.memberId === member.value) &&
   (!onlyPending.value || !a.verified) &&
@@ -77,15 +89,24 @@ function save() {
 </script>
 
 <template>
-  <div class="page-head">
+  <template v-if="route.query.practice">
+    <Feedback v-if="!data || error" :loading="loading" :error="error" @retry="reload" />
+    <PracticeDetails v-else-if="detail" :key="detail.id" :account="detail" :platform="platformInfo(detail.platform)"
+      :owner="identity(detail.memberId)" :can-import="canImport" @back="viewPractice()" @synced="reload" @import="importing = true" />
+    <Feedback v-else empty="没有可查看的训练记录，请检查账号是否已核验或仍在绑定中。">
+      <button class="text-button" @click="viewPractice()">返回平台账号</button>
+    </Feedback>
+  </template>
+  <div v-else class="page-head">
     <h1>平台账号</h1>
     <div class="row">
       <RouterLink v-if="isCoach" class="button" to="/operations"><Activity />采集状态</RouterLink>
       <RouterLink v-if="isLeader" class="button" to="/collectors"><ShieldCheck />采集授权</RouterLink>
+      <button v-if="canImport" class="button" @click="importing = true"><FileUp />导入洛谷提交</button>
       <button v-if="options.length && people.length" class="button main" @click="open('bind')"><Plus />绑定账号</button>
     </div>
   </div>
-  <div class="stack">
+  <div v-if="!route.query.practice" class="stack">
     <div class="card">
       <div class="card-head">
         <div class="tabs">
@@ -106,21 +127,25 @@ function save() {
       </Feedback>
       <div v-else class="table-scroll">
         <table class="responsive">
-          <thead><tr><th v-if="isCoach">队员</th><th>平台</th><th>账号标识</th><th>核验状态</th><th>个人提交覆盖至</th><th class="right">操作</th></tr></thead>
+          <thead><tr><th v-if="isCoach">队员</th><th>平台</th><th>账号标识</th><th>核验状态</th><th>个人数据</th><th class="right">操作</th></tr></thead>
           <tbody>
             <tr v-for="a in filtered" :key="a.id">
               <td v-if="isCoach"><strong>{{ identity(a.memberId) }}</strong></td>
-              <td data-title="平台">{{ platformName(a.platform) }}</td>
+              <td data-title="平台"><div class="row"><PlatformBadge :platform="a.platform" />{{ platformName(a.platform) }}</div></td>
               <td data-title="账号标识"><strong>{{ a.externalKey }}</strong></td>
               <td data-title="核验状态"><span class="tag" :class="a.verified ? 'ok' : 'warn'">{{ a.verified ? '已核验' : '待核验' }}</span></td>
-              <td data-title="个人提交覆盖至">
-                <span v-if="a.coveredUntil" :title="'已覆盖自 ' + timestamp(a.coveredFrom)">{{ timestamp(a.coveredUntil) }}</span>
+              <td data-title="个人数据">
+                <span v-if="!a.verified" class="mini">核验后生效</span>
+                <span v-else-if="a.platform === 'luogu'">{{ a.profileAt ? '主页更新于 ' + timestamp(a.profileAt) : platformInfo(a.platform)?.syncPractice ? '主页未同步' : '提交由教练导入' }}</span>
+                <span v-else-if="a.coveredUntil" :title="'已覆盖自 ' + timestamp(a.coveredFrom)">提交覆盖至 {{ timestamp(a.coveredUntil) }}</span>
                 <span v-else>{{ platformInfo(a.platform)?.syncSubmissions ? '未同步' : '未接入提交同步' }}</span>
               </td>
               <td class="action-cell">
                 <div class="actions">
                   <button v-if="!a.verified && isCoach" class="text-button" @click="open('verify',a)">核验</button>
-                  <SyncButton v-if="a.verified && platformInfo(a.platform)?.syncSubmissions" :account-id="a.id" @synced="reload" />
+                  <button v-if="canAnalyze(a)" class="text-button" @click="viewPractice(a.id)">训练详情</button>
+                  <SyncButton v-if="a.verified && (platformInfo(a.platform)?.syncSubmissions || platformInfo(a.platform)?.syncPractice)"
+                    :account-id="a.id" :practice="platformInfo(a.platform)?.syncPractice" @synced="reload" />
                   <button class="text-button danger" @click="open('remove',a)">解绑</button>
                 </div>
               </td>
@@ -131,10 +156,11 @@ function save() {
     </div>
     <section class="card pad flow">
       <h2 class="row"><Link2 />账号与数据来源</h2>
-      <p class="hint">只需登记对应的 UID 或用户名。平台账号由教练核验后参与匹配。没有自动同步能力的平台，可由教练补录成绩。</p>
+      <p class="hint">平台账号由教练核验后参与匹配。进入「训练详情」可按提交查看练习和首解记录。</p>
+      <p v-if="platformInfo('luogu')" class="notice">洛谷主页统计仅供核对。逐条提交由教练导入校队自有或获准使用的训练数据，主页数量不计入首解和活跃天数。</p>
       <div class="row">
-        <span v-for="p in platforms" :key="p.code" class="tag" :class="{ ok: p.syncSubmissions || p.syncStandings }">
-          {{ p.name }} · {{ [p.syncSubmissions && '提交', p.syncStandings && '榜单'].filter(Boolean).join('和') || '人工核验' }}{{ p.syncSubmissions || p.syncStandings ? '同步' : '' }}
+        <span v-for="p in platforms" :key="p.code" class="tag" :class="{ ok: p.syncSubmissions || p.syncPractice || p.syncStandings }">
+          {{ p.name }} · {{ [p.syncSubmissions && '提交', p.syncPractice && '主页', p.syncStandings && '榜单'].filter(Boolean).join('和') || '人工核验' }}{{ p.syncSubmissions || p.syncPractice || p.syncStandings ? '同步' : '' }}
         </span>
       </div>
     </section>
@@ -162,7 +188,7 @@ function save() {
         <p v-if="mode === 'verify'" class="notice warn">请核实该账号确实由此队员使用，避免将成绩归属给其他人。</p>
         <p v-else class="notice warn">
           解绑后停止新的同步。已确认的历史记录将保留。
-          <template v-if="platformInfo(selected.platform)?.collectorStandings && people.some(m => m.id === selected?.memberId && m.isLeader)">
+          <template v-if="(platformInfo(selected.platform)?.collectorStandings || platformInfo(selected.platform)?.collectorPractice) && people.some(m => m.id === selected?.memberId && m.isLeader)">
             此账号的采集授权也会失效，重新绑定后须由组长本人再次授权。
           </template>
         </p>
@@ -174,6 +200,7 @@ function save() {
       </div>
     </form>
   </Dialog>
+  <PracticeImport v-if="importing && canImport" @close="importing = false" @confirmed="reload" @open="viewPractice" />
 </template>
 
 <style scoped>
