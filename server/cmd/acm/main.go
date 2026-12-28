@@ -78,7 +78,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	luogu, err := toggle("ACM_LUOGU", true)
+	if err != nil {
+		return err
+	}
 	registry, err := platform.New(adapters.Modules(adapters.Config{
+		Luogu:      luogu,
 		Codeforces: cf, Nowcoder: nowcoder, NowcoderSchool: os.Getenv("ACM_NOWCODER_SCHOOL"),
 		NowcoderSessionFile: os.Getenv("ACM_NOWCODER_SESSION_FILE"),
 	})...)
