@@ -122,12 +122,16 @@ func Internal(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func Decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return DecodeLimit(w, r, dst, 1<<20)
+}
+
+func DecodeLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || contentType != "application/json" {
 		Error(w, r, 415, "JSON_REQUIRED", "请使用 JSON 提交数据")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	err = dec.Decode(dst)
 	if err == nil {
@@ -138,7 +142,7 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	}
 	var size *http.MaxBytesError
 	if errors.As(err, &size) {
-		Error(w, r, 413, "TOO_LARGE", "请求体超过 1 MiB")
+		Error(w, r, 413, "TOO_LARGE", "请求体超过 "+strconv.FormatInt(limit>>20, 10)+" MiB")
 	} else {
 		Error(w, r, 400, "INVALID_JSON", "请求内容或字段格式不正确")
 	}

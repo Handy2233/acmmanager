@@ -16,7 +16,7 @@ info:
     教练负责训练、复核和发布。管理员可维护系统账号、任免组长、撤销授权和查询作业状态，
     不自动获得教练权限。服务端独立校验每次请求。平台能力以已注册的适配器为准。
 
-    JSON 请求限制为 1 MiB。常见错误包括 400 参数错误、401 登录失效、403 权限或请求校验失败、
+    普通 JSON 请求限制为 1 MiB，训练提交导入的 JSON 请求上限为 5 MiB，其中 CSV 文件上限为 2 MiB。常见错误包括 400 参数错误、401 登录失效、403 权限或请求校验失败、
     404 记录不可见、409 冲突、412 预览过期、413 内容过大、415 请求格式错误、422 业务校验失败、
     429 限流、500 内部错误、502 平台不可用、503 数据库不可用。排查时使用响应中的请求编号。
 servers:
@@ -434,12 +434,76 @@ paths:
       responses:
         '204': { description: 已停用，保留历史证据 }
         default: { $ref: '#/components/responses/Failure' }
+  /accounts/{accountId}/practice:
+    get:
+      operationId: getAccountPractice
+      tags: [平台与同步]
+      summary: 本人或教练查看已核验账号的训练明细
+      description: 按北京时间，包含今天。个人提交按终判和原题统计，首解以该账号全部已知历史为准。最近一百题按最后一次提交倒序。主页汇总独立展示，未披露的日统计为 null。
+      parameters:
+        - { in: path, name: accountId, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - { in: query, name: days, schema: { type: integer, enum: [7, 30, 90, 180], default: 30 } }
+      responses:
+        '200':
+          description: 账号训练概览
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountPractice' }
+        default: { $ref: '#/components/responses/Failure' }
+  /practice-imports/preview:
+    post:
+      operationId: previewPracticeImport
+      tags: [平台与同步]
+      summary: 教练预览洛谷训练提交文件
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PracticeUpload' }
+      responses:
+        '200':
+          description: 按已核验账号统计的预览，不写入训练数据
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PracticePlan' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /practice-imports/confirm:
+    post:
+      operationId: confirmPracticeImport
+      tags: [平台与同步]
+      summary: 教练确认洛谷训练提交文件
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - { name: If-Match, in: header, required: true, schema: { type: string }, description: 上次预览的原始 etag }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PracticeConfirmation' }
+      responses:
+        '200':
+          description: 按已核验账号统计的导入结果
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PracticePlan' }
+        '412': { $ref: '#/components/responses/Failure' }
+        '428': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
   /accounts/{accountId}/sync:
     post:
       operationId: queueSync
       tags: [平台与同步]
-      summary: 本人或教练为已核验账号申请增量同步
-      description: 平台由绑定决定。未启用平台返回 PLATFORM_UNAVAILABLE，不支持此能力返回 CAPABILITY_UNSUPPORTED。
+      summary: 本人或教练为已核验账号申请同步提交或练习汇总
+      description: CF 同步个人提交，洛谷同步可见练习汇总。平台由绑定决定。未启用平台返回 PLATFORM_UNAVAILABLE，不支持此能力返回 CAPABILITY_UNSUPPORTED。
       parameters:
         - name: accountId
           in: path
@@ -1572,6 +1636,112 @@ components:
     ImportKind:
       type: string
       enum: [results, cells, tasks]
+    PracticeUpload:
+      type: object
+      additionalProperties: false
+      required: [platform, csv]
+      properties:
+        platform: { type: string, enum: [luogu] }
+        csv: { type: string, minLength: 1, description: 校队获准使用的 UTF-8 明细。上限 2 MiB 和一万条记录，列定义见采集手册 }
+    PracticeConfirmation:
+      type: object
+      additionalProperties: false
+      required: [platform, csv]
+      properties:
+        platform: { type: string, enum: [luogu] }
+        csv: { type: string, minLength: 1, description: 校队获准使用的 UTF-8 明细。上限 2 MiB 和一万条记录，列定义见采集手册 }
+        reason: { type: string, maxLength: 300, description: 更新已有提交时须填写原因 }
+    PracticePlan:
+      type: object
+      additionalProperties: false
+      required: [etag, rows, duplicates, accounts, added, updated, unchanged, items]
+      properties:
+        etag: { type: string }
+        rows: { type: integer, minimum: 0 }
+        duplicates: { type: integer, minimum: 0 }
+        accounts: { type: integer, minimum: 0 }
+        added: { type: integer, minimum: 0 }
+        updated: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+        items: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/PracticeOwner' } }
+    PracticeOwner:
+      type: object
+      additionalProperties: false
+      required: [memberId, memberCode, displayName, accountId, uid, added, updated, unchanged]
+      properties:
+        memberId: { $ref: '#/components/schemas/Id' }
+        memberCode: { type: string }
+        displayName: { type: string }
+        accountId: { $ref: '#/components/schemas/Id' }
+        uid: { type: string }
+        added: { type: integer, minimum: 0 }
+        updated: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+    AccountPractice:
+      type: object
+      additionalProperties: false
+      required: [accountId, platform, asOf, from, through, days, profile, stats, daily, problems]
+      properties:
+        accountId: { $ref: '#/components/schemas/Id' }
+        platform: { type: string }
+        asOf: { type: string, format: date-time }
+        from: { type: string, format: date }
+        through: { type: string, format: date }
+        days: { type: integer, enum: [7, 30, 90, 180] }
+        profile: { $ref: '#/components/schemas/PracticeProfile' }
+        stats: { $ref: '#/components/schemas/PracticeStats' }
+        daily: { type: array, maxItems: 180, items: { $ref: '#/components/schemas/PracticeDay' } }
+        problems: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PracticeProblem' } }
+    PracticeProfile:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [observedAt, origin, method, sources, usable, passedProblems, submittedProblems]
+      properties:
+        observedAt: { type: string, format: date-time }
+        origin: { type: string, enum: [standard, leader] }
+        method: { type: string, enum: [single, unanimous, complementary, consensus] }
+        sources: { type: integer, minimum: 0 }
+        usable: { type: integer, minimum: 0 }
+        passedProblems: { type: integer, nullable: true, minimum: 0 }
+        submittedProblems: { type: integer, nullable: true, minimum: 0 }
+    PracticeStats:
+      type: object
+      additionalProperties: false
+      required: [submissions, problems, accepted, solved, firstSolved, activeDays, pending]
+      properties:
+        submissions: { type: integer, minimum: 0 }
+        problems: { type: integer, minimum: 0 }
+        accepted: { type: integer, minimum: 0 }
+        solved: { type: integer, minimum: 0 }
+        firstSolved: { type: integer, minimum: 0 }
+        activeDays: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+    PracticeDay:
+      type: object
+      additionalProperties: false
+      required: [date, submissions, solved, firstSolved, profilePassed, maxDifficulty]
+      properties:
+        date: { type: string, format: date }
+        submissions: { type: integer, minimum: 0 }
+        solved: { type: integer, minimum: 0 }
+        firstSolved: { type: integer, minimum: 0 }
+        profilePassed: { type: integer, nullable: true, minimum: 0 }
+        maxDifficulty: { type: integer, nullable: true, minimum: 0 }
+    PracticeProblem:
+      type: object
+      additionalProperties: false
+      required: [problemKey, problemName, attempts, accepted, firstACAt, lastAt, verdict, mode, firstSolved]
+      properties:
+        problemKey: { type: string }
+        problemName: { type: string }
+        attempts: { type: integer, minimum: 0 }
+        accepted: { type: integer, minimum: 0 }
+        firstACAt: { type: string, format: date-time, nullable: true }
+        lastAt: { type: string, format: date-time }
+        verdict: { type: string }
+        mode: { type: string, enum: [practice, contest, virtual, unofficial] }
+        firstSolved: { type: boolean }
     Platform:
       type: object
       required: [code, name, bindAccount, syncSubmissions, syncPractice, collectorPractice, discoverContests, syncStandings, collectorStandings, importKinds]
