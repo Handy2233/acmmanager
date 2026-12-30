@@ -83,7 +83,7 @@ const disclosed = computed(() => data.value?.daily.filter(d => d.profilePassed !
             <span v-if="data.stats.pending" class="tag warn">{{ data.stats.pending }} 条待判</span>
             <span class="hint">首解按本账号首次已知通过的日期统计。同题多次通过只算一道通过题。</span>
           </div>
-          <p v-if="luogu" class="notice">统计依据为教练核对并导入的逐条训练数据，仅代表已收录的部分。洛谷主页统计单独展示，不计入上方指标。</p>
+          <p v-if="luogu" class="notice">统计依据为教练核对并确认的逐条训练数据，仅代表已收录的部分。洛谷主页统计单独展示，不计入上方指标。</p>
           <p v-else class="notice">{{ account.coveredFrom && account.coveredUntil ? '已同步提交范围　' + timestamp(account.coveredFrom) + ' 至 ' + timestamp(account.coveredUntil) : '暂无完整的个人提交覆盖范围，统计仅依据已收录的提交。' }}</p>
         </div>
       </template>
