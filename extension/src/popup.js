@@ -26,6 +26,8 @@ async function action(type,extra={}) {
       origin=info.origin
       permitted=info.permitted
       $('host').textContent=origin
+      $('plaintext').hidden=!origin.startsWith('http://') ||
+        ['127.0.0.1','localhost'].includes(new URL(origin).hostname)
       $('permission').hidden=permitted
     }
     $('error').textContent=info.error||''

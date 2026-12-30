@@ -19,6 +19,7 @@ function updateHint() {
   let target
   try { target=TeamServer.parse(address.value) } catch {}
   const switching=target && target.origin!==current.origin
+  $('plaintext').hidden=!target?.origin.startsWith('http://')
   $('save').textContent=switching ? '保存并切换' : current.permitted ? '保存地址' : '允许访问'
   $('test').disabled=busy || !current.permitted || switching || !target
   $('notice').hidden=!switching
