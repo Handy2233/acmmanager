@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>服务器设置 · ACM Manager</title>
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="server.js"></script>
+  <script defer src="settings.js"></script>
+</head>
+<body>
+<main>
+  <header><span class="logo">A</span> ACM Manager <span class="sub">洛谷训练记录</span></header>
+  <section>
+    <h1>服务器设置</h1>
+    <div class="current">
+      <div class="row"><span>当前服务器</span><strong id="status">读取中</strong></div>
+      <b id="current"></b>
+      <p id="queue" hidden></p>
+    </div>
+    <form id="form" novalidate>
+      <label for="address">校队服务器地址</label>
+      <input id="address" placeholder="https://acm.example.edu" type="url" required
+        autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint" disabled>
+      <p id="hint">填写 HTTPS 地址，可带端口。无需填写 /api/v1 或页面路径。HTTP 仅限本机。</p>
+      <div id="choices" class="row"></div>
+      <p id="notice" hidden></p>
+      <div class="actions">
+        <button class="primary" id="save" type="submit" disabled>保存地址</button>
+        <button id="test" type="button" disabled>测试当前连接</button>
+      </div>
+      <p id="result" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+  <footer>请只使用校队提供的服务器地址。切换服务器后，旧配对与待传数据会留在本机并暂停，切回原地址后可手动恢复。不向新地址转发旧记录。</footer>
+</main>
+</body>
+</html>

@@ -1,18 +1,33 @@
 'use strict'
 const $ = id => document.getElementById(id)
-const origin = new URL(chrome.runtime.getManifest().homepage_url).origin
-$('host').textContent = origin
-$('open').onclick = () => chrome.tabs.create({url:origin+'/#/accounts'})
+let origin
+let permitted=false
+$('settings').onclick = () => chrome.runtime.openOptionsPage()
+$('open').onclick = () => origin && chrome.tabs.create({url:origin+'/#/accounts'})
 let busy=false
+let refreshPending=false
 async function action(type,extra={}) {
-  if (busy) return
+  if (busy) {
+    if (type==='summary') refreshPending=true
+    return
+  }
   busy=true
   const controls=document.querySelectorAll('button:not(#open)')
   for (const button of controls) button.disabled=true
   let info
   try {
-    info=await chrome.runtime.sendMessage({type,...extra})
+    info=await chrome.runtime.sendMessage({type,origin,...extra})
     if(!info) throw Error()
+    if (info.origin) {
+      if (origin!==info.origin) {
+        $('code').value=''
+        $('consent').checked=false
+      }
+      origin=info.origin
+      permitted=info.permitted
+      $('host').textContent=origin
+      $('permission').hidden=permitted
+    }
     $('error').textContent=info.error||''
     if (info.paired==null) return
     $('state').textContent=info.expired?'已失效':!info.paired?'未配对':info.enabled?'记录中':'已暂停'
@@ -27,9 +42,15 @@ async function action(type,extra={}) {
     $('error').textContent='操作失败，请重新打开插件后再试。'
   } finally {
     for (const button of controls) button.disabled=false
-    $('toggle').disabled=!!info?.expired
-    $('retry').disabled=!info?.enabled||!info.pending||info.expired
+    $('open').disabled=!origin
+    $('pair').disabled=!permitted
+    $('toggle').disabled=!!info?.expired || !permitted && !info?.enabled
+    $('retry').disabled=!permitted||!info?.enabled||!info.pending||info.expired
     busy=false
+    if (refreshPending) {
+      refreshPending=false
+      action('summary')
+    }
   }
 }
 $('connect').onsubmit=e=>{
@@ -48,5 +69,7 @@ $('forget').onclick=()=>{
 }
 action('summary')
 chrome.storage.onChanged.addListener((changes,area)=>{
-  if (area==='local' && changes.device) action('summary')
+  if (area==='local' && (changes.device || changes.origin)) action('summary')
 })
+chrome.permissions.onAdded.addListener(()=>action('summary'))
+chrome.permissions.onRemoved.addListener(()=>action('summary'))
