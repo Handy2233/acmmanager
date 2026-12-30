@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { FileUp, NotebookPen, Plus, Search } from '@lucide/vue'
-import { get, isCoach, post } from '../../api/client'
+import { ApiError, get, isCoach, post } from '../../api/client'
 import type { Platform } from '../../api/types'
 import Dialog from '../../components/Dialog.vue'
 import Feedback from '../../components/Feedback.vue'
@@ -83,9 +83,18 @@ async function saved(showLogs = false) {
   await reload()
 }
 function review() {
-  if (!log.value) return
+  const current = log.value
+  if (!current) return
   void run(async () => {
-    await post('/logs/' + log.value!.id + '/review')
+    try {
+      await post('/logs/' + current.id + '/review', {}, current.etag)
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 412) throw e
+      close()
+      await reload()
+      notify(error.value ? '未核验小结，刷新失败，请重试' : '小结已变更，列表已刷新，请重新核对')
+      return
+    }
     notify('训练小结已核验')
     await saved()
   })

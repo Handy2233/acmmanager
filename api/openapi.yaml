@@ -1155,10 +1155,16 @@ paths:
       summary: 教练确认未复核的小结并计入个人训练统计
       parameters:
         - $ref: '#/components/parameters/Id'
+        - name: If-Match
+          in: header
+          required: true
+          description: 原样传递 GET /logs 中待复核小结的 etag，包含两端双引号。缺失或不匹配时须刷新后重新核对。
+          schema: { $ref: '#/components/schemas/TrainingLogTag' }
       security: [{ session: [], csrf: [] }]
       responses:
         '200': { $ref: '#/components/responses/Resource' }
         '409': { $ref: '#/components/responses/Failure' }
+        '412': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
 
   /overview:
@@ -2363,10 +2369,14 @@ components:
         practicedOn: { type: string, format: date, description: 不晚于北京时间今天 }
         outcome: { type: string, enum: [solved, attempted] }
         note: { type: string, maxLength: 2000 }
+    TrainingLogTag:
+      type: string
+      pattern: '^"[a-f0-9]{64}"$'
     TrainingLog:
       type: object
-      required: [id, memberId, problemId, name, platform, externalKey, practicedOn, outcome, note, reviewed]
+      required: [id, memberId, problemId, name, platform, externalKey, practicedOn, outcome, note, reviewed, etag]
       properties:
+        etag: { $ref: '#/components/schemas/TrainingLogTag' }
         id: { $ref: '#/components/schemas/Id' }
         memberId: { $ref: '#/components/schemas/Id' }
         problemId: { $ref: '#/components/schemas/Id' }
