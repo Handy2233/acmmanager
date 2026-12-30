@@ -94,7 +94,7 @@ Go 后端默认自动收录牛客系列赛、洛谷公开个人赛和 Codeforces
 
 ## 牛客系列赛
 
-使用 `ACM_NOWCODER_SESSION_FILE` 配置的校队专用账号读取比赛详情及每页榜单时，统一发送 `User-Agent: ACM-Manager/1.0 (Mobile)`。公开赛程、匿名查询和组长个人授权仍使用原标识。该标识仅说明客户端请求移动端视图，不建立登录会话，也不保证平台将其视为独立的移动端登录。授权失效或访问受限时仍按原规则停止本次读取。
+通过 `ACM_NOWCODER_SESSION_FILE` 配置的校队专用账号读取比赛详情和各页榜单时，使用 [Chrome 159 安卓手机版](https://chromereleases.googleblog.com/2026/12/chrome-for-android-update_01932218289.html)的标准 User-Agent。按照 [Chromium 的精简格式](https://www.chromium.org/updates/ua-reduction/)，其中的 `Android 10; K` 是固定的平台与机型字段。公开赛程、匿名查询和组长个人授权仍使用原标识。此设置只改变 HTTP 请求头，登录会话和终端识别由牛客决定。授权失效或访问受限时仍按原规则停止本次读取。
 
 [牛客适配器](../server/internal/adapters/nowcoder)读取[牛客系列赛公开日程](https://ac.nowcoder.com/acm/contest/vip-index?topCategoryFilter=13)，按需读取最多四页历史列表。识别周赛、小白月赛、练习赛和挑战赛，跳过训练营、校赛、密码赛及允许团队报名的场次。竞赛站展示格式可能变更，识别失败时应核对来源，不能把异常响应当成零分。
 

@@ -8,7 +8,7 @@ AMD64 主机使用下列文件名。ARM64 主机请使用对应架构的文件�
 
 ```bash
 set -euo pipefail
-release=acm-manager-1.3.1-linux-amd64
+release=acm-manager-1.3.2-linux-amd64
 sha256sum -c "$release.tar.gz.sha256"
 sudo install -d -m 0755 /opt/acm-manager
 sudo test ! -e "/opt/acm-manager/$release"
@@ -101,7 +101,7 @@ location / {
 3. 在「训练评估 → 竞赛表现」核对牛客与 Codeforces 的累计积分和加权均分。单场权重为 1.0、1.5、2.0 或 2.5。计分赛优先按可信满分计算，否则使用已核验题单的赛内通过率。考勤、任务与同场选拔独立复核。
 4. 教练在「训练档案 → 团队周报」选择上周、队员与报告种类。确认后仅发布可发布的记录，保留旧版本。处理暂缓项后可再次预览。不要用未核实的资料进行正式考核。
 
-`ACM_CONTEST_INTERVAL` 与 `ACM_SYNC_INTERVAL` 分别控制自动赛程和账号同步（CF 提交、洛谷练习汇总），默认均为 `30m`，设为 `0s` 则只保留手动操作。可选的 `ACM_NOWCODER_SCHOOL` 使用完整校名。匿名榜单可能被截断，缺席不能据此推断。若有授权专用账号，在管理员管理的只读文件中保存单行会话，由 `ACM_NOWCODER_SESSION_FILE` 指向其绝对路径。该专用账号只读请求采用 `ACM-Manager/1.0 (Mobile)` 标识，登录状态仍由平台校验。不要写入仓库、日志或发行包。
+`ACM_CONTEST_INTERVAL` 与 `ACM_SYNC_INTERVAL` 分别控制自动赛程和账号同步（CF 提交、洛谷练习汇总），默认均为 `30m`，设为 `0s` 则只保留手动操作。可选的 `ACM_NOWCODER_SCHOOL` 使用完整校名。匿名榜单可能被截断，缺席不能据此推断。若有授权专用账号，在管理员管理的只读文件中保存单行会话，由 `ACM_NOWCODER_SESSION_FILE` 指向其绝对路径。该专用账号读取比赛详情和榜单时采用 Android Chrome 159 手机浏览器的标准 User-Agent，登录状态仍由平台校验。不要写入仓库、日志或发行包。
 
 ### 组长授权采集
 
