@@ -75,6 +75,9 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 			      AND (NOT a.limited OR 'leader'=(
 			        SELECT origin FROM collector_run WHERE contest_id=$1 AND status IN ('success','partial')
 			        ORDER BY observed_at DESC,id DESC LIMIT 1)))`, contestID).Scan(&reduced)
+			if err == nil && !reduced {
+				reduced, err = s.missingPublicMatches(ctx, tx, contestID, r)
+			}
 			if err != nil {
 				return Decision{}, err
 			}
@@ -158,6 +161,51 @@ func (s *Service) Resolve(ctx context.Context, tx pgx.Tx, contestID int64, r Rou
 		}
 	}
 	return decision, nil
+}
+
+// Two public captures can both be limited while covering different people.
+// Keep the previous cache if a still-verified member is missing. Compare
+// identities, not row counts, and never send unrelated platform users to SQL.
+func (s *Service) missingPublicMatches(ctx context.Context, tx pgx.Tx, contestID int64, r Round) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT a.external_key FROM contest_automation c
+	    CROSS JOIN LATERAL jsonb_array_elements(NULLIF(c.board->'data'->'rows','null'::jsonb)) AS item(row_data)
+	    JOIN member m ON m.code=item.row_data->'values'->>1
+	    JOIN oj_account a ON a.member_id=m.id AND a.external_key=item.row_data->'values'->>0
+	    WHERE c.contest_id=$1 AND c.matched>0 AND a.platform=$2
+	      AND a.verified_at IS NOT NULL AND a.disabled_at IS NULL
+	      AND m.role='member' AND m.archived_at IS NULL
+	    ORDER BY m.id,a.id FOR SHARE OF m,a`, contestID, r.code)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	missing := make(map[string]bool)
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return false, err
+		}
+		missing[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, entry := range r.Board.Entries {
+		if len(missing) == 0 {
+			break
+		}
+		if entry.Team || len(entry.Accounts) > 1 {
+			continue
+		}
+		key := entry.Key
+		if len(entry.Accounts) == 1 {
+			key = entry.Accounts[0]
+		}
+		if normalized, err := s.registry.NormalizeAccount(r.code, key); err == nil {
+			delete(missing, normalized)
+		}
+	}
+	return len(missing) > 0, nil
 }
 
 // Each leader gets one vote even when more than one verified account was

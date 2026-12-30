@@ -22,7 +22,8 @@
       <label for="address">校队服务器地址</label>
       <input id="address" placeholder="https://acm.example.edu" type="url" required
         autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint" disabled>
-      <p id="hint">填写 HTTPS 地址，可带端口。无需填写 /api/v1 或页面路径。HTTP 仅限本机。</p>
+      <p id="hint">填写服务器地址和端口，无需填写 /api/v1 或页面路径。HTTP 仅限本机和私有局域网 IPv4 地址。</p>
+      <p id="plaintext" hidden>HTTP 不加密传输。请仅在可信局域网使用，核对服务器地址后再配对。</p>
       <div id="choices" class="row"></div>
       <p id="notice" hidden></p>
       <div class="actions">

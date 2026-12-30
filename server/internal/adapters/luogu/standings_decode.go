@@ -55,6 +55,7 @@ type rankedEntry struct {
 	uid     uint64
 	total   int64
 	elapsed uint64
+	judged  bool
 	entry   platform.Entry
 }
 
@@ -72,6 +73,7 @@ func decodeStandings(ctx context.Context, data []byte, meta eventMeta) ([]platfo
 	}
 	seen := map[uint64]bool{}
 	var ranked []rankedEntry
+	hasResults := false
 	for frames := 0; len(rest) > 0; frames++ {
 		if frames >= 256 {
 			return nil, limited
@@ -110,11 +112,14 @@ func decodeStandings(ctx context.Context, data []byte, meta eventMeta) ([]platfo
 			seen[r.uid] = true
 			// A sanctioned -1 result is not a valid score or an absence.
 			if r.total != -1 {
+				hasResults = hasResults || r.judged
 				ranked = append(ranked, r)
 			}
 		}
 	}
-	if len(seen) == 0 {
+	// A board made entirely of placeholders may still be populating.
+	// One entrant with no attempts does not invalidate everybody else's results.
+	if !hasResults {
 		return nil, pending
 	}
 	// The official scoreboard computes ordinal positions over the whole
@@ -170,7 +175,6 @@ func (meta eventMeta) readRow(t scoreTable, problems []eventProblem) (rankedEntr
 	r.entry = platform.Entry{Key: key, Accounts: []string{key}, Cells: make([]platform.Cell, 0, n)}
 	var points, penalty int64
 	solved := 0
-	judged := false
 	known := meta.method != rakutaEvent
 	for i, p := range problems {
 		pos := start + 12*i
@@ -188,7 +192,7 @@ func (meta eventMeta) readRow(t scoreTable, problems []eventProblem) (rankedEntr
 			}
 			cell.Outcome = "untried"
 		case 10:
-			judged = true
+			r.judged = true
 			if meta.method == icpcEvent {
 				// An ICPC result encodes the wrong attempts before AC as
 				// a nonnegative integer. Negative values mean no AC.
@@ -231,8 +235,8 @@ func (meta eventMeta) readRow(t scoreTable, problems []eventProblem) (rankedEntr
 	if r.total == -1 {
 		return r, nil
 	}
-	if !judged {
-		return r, pending
+	if !r.judged && (r.total != 0 || elapsed != 0) {
+		return r, invalid
 	}
 	if meta.method == icpcEvent {
 		if int64(solved) != r.total || uint64(penalty) != elapsed || elapsed/60 > 1<<31-1 {

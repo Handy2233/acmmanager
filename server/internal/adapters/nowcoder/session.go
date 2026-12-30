@@ -17,6 +17,20 @@ type session struct {
 	expectedUID int64
 	cookies     []*http.Cookie
 	recheck     func(context.Context) error
+	dedicated   bool
+}
+
+// Chrome's reduced Android phone UA uses a fixed OS version and model.
+// https://www.chromium.org/updates/ua-reduction/
+const androidChromeUA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
+
+// Choose per read so concurrent calendar and individual requests keep their
+// existing headers even when the same client uses a dedicated account.
+func (s session) userAgent() string {
+	if s.dedicated {
+		return androidChromeUA
+	}
+	return "ACM-Manager/1.0"
 }
 
 func (c *Client) session(access *platform.Access) (session, error) {
@@ -49,7 +63,7 @@ func (c *Client) session(access *platform.Access) (session, error) {
 	if err != nil {
 		return auth, denied
 	}
-	return session{cookies: cookies}, nil
+	return session{cookies: cookies, dedicated: true}, nil
 }
 
 func (s session) check(uid int64) error {
