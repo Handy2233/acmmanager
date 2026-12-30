@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 )
 
 var (
@@ -20,12 +21,16 @@ var (
 
 // Info is the public contract of GET /api/v1/platforms.
 type Info struct {
-	Code            string       `json:"code"`
-	Name            string       `json:"name"`
-	BindAccount     bool         `json:"bindAccount"`
-	SyncSubmissions bool         `json:"syncSubmissions"`
-	SyncStandings   bool         `json:"syncStandings"`
-	ImportKinds     []ImportKind `json:"importKinds"`
+	Code               string       `json:"code"`
+	Name               string       `json:"name"`
+	BindAccount        bool         `json:"bindAccount"`
+	SyncSubmissions    bool         `json:"syncSubmissions"`
+	SyncPractice       bool         `json:"syncPractice"`
+	CollectorPractice  bool         `json:"collectorPractice"`
+	DiscoverContests   bool         `json:"discoverContests"`
+	SyncStandings      bool         `json:"syncStandings"`
+	CollectorStandings bool         `json:"collectorStandings"`
+	ImportKinds        []ImportKind `json:"importKinds"`
 }
 
 // Registry is built once from enabled adapters, then shared by HTTP and workers.
@@ -43,10 +48,22 @@ func New(enabled ...Adapter) (*Registry, error) {
 		if _, exists := r.modules[a.Code]; exists {
 			return nil, fmt.Errorf("duplicate platform %q", a.Code)
 		}
+		if a.FetchStandingsAs != nil && (a.FetchStandings == nil || a.NormalizeAccount == nil) {
+			return nil, fmt.Errorf("%s needs public standings and account normalization to use authorized sources", a.Code)
+		}
+		if a.FetchPractice != nil && (a.NormalizeAccount == nil || a.FetchSubmissions != nil) {
+			return nil, fmt.Errorf("%s needs a normalized account and a distinct profile sync mode", a.Code)
+		}
+		if a.FetchPracticeAs != nil && a.FetchPractice == nil {
+			return nil, fmt.Errorf("%s needs profile sync to use authorized profile sources", a.Code)
+		}
+		if a.ValidSession != nil && a.FetchStandingsAs == nil && a.FetchPracticeAs == nil {
+			return nil, fmt.Errorf("%s cannot validate sessions without authorized sources", a.Code)
+		}
 		if a.FetchSubmissions != nil && a.NormalizeAccount == nil {
 			return nil, fmt.Errorf("%s needs account binding to sync submissions", a.Code)
 		}
-		if a.NormalizeAccount == nil && a.FetchStandings == nil && len(a.ImportKinds) == 0 {
+		if a.NormalizeAccount == nil && a.FetchStandings == nil && a.DiscoverContests == nil && len(a.ImportKinds) == 0 {
 			return nil, fmt.Errorf("%s has no capabilities", a.Code)
 		}
 		for i, k := range a.ImportKinds {
@@ -68,10 +85,14 @@ func (r *Registry) List() []Info {
 		a := r.modules[code]
 		out = append(out, Info{
 			Code: code, Name: a.Name,
-			BindAccount:     a.NormalizeAccount != nil,
-			SyncSubmissions: a.FetchSubmissions != nil,
-			SyncStandings:   a.FetchStandings != nil,
-			ImportKinds:     append([]ImportKind{}, a.ImportKinds...),
+			BindAccount:        a.NormalizeAccount != nil,
+			SyncSubmissions:    a.FetchSubmissions != nil,
+			SyncPractice:       a.FetchPractice != nil,
+			CollectorPractice:  a.FetchPracticeAs != nil,
+			DiscoverContests:   a.DiscoverContests != nil,
+			SyncStandings:      a.FetchStandings != nil,
+			CollectorStandings: a.FetchStandingsAs != nil,
+			ImportKinds:        append([]ImportKind{}, a.ImportKinds...),
 		})
 	}
 	return out
@@ -122,6 +143,22 @@ func (r *Registry) Submissions(ctx context.Context, code, account, cursor string
 	})
 }
 
+func (r *Registry) DiscoverContests(ctx context.Context, code string, from, until time.Time) ([]ScheduledContest, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return nil, err
+	}
+	if a.DiscoverContests == nil {
+		return nil, ErrUnsupported
+	}
+	if from.IsZero() || !from.Before(until) {
+		return nil, errors.New("invalid contest discovery window")
+	}
+	return fetch(ctx, code, "contest_discovery", func() ([]ScheduledContest, error) {
+		return a.DiscoverContests(ctx, from, until)
+	})
+}
+
 func (r *Registry) Standings(ctx context.Context, code, contest string) (Standings, error) {
 	a, err := r.lookup(code)
 	if err != nil {
@@ -133,6 +170,60 @@ func (r *Registry) Standings(ctx context.Context, code, contest string) (Standin
 	return fetch(ctx, code, "standings", func() (Standings, error) {
 		return a.FetchStandings(ctx, contest)
 	})
+}
+
+// ValidSession only checks input syntax. Do not propagate parser errors,
+// which may contain portions of the operator's private input.
+func (r *Registry) ValidSession(code string, data []byte) bool {
+	a, err := r.lookup(code)
+	if err != nil || (a.FetchStandingsAs == nil && a.FetchPracticeAs == nil) || len(data) == 0 {
+		return false
+	}
+	if a.ValidSession == nil {
+		return true
+	}
+	ok, err := invoke(code, "session_format", func() (bool, error) { return a.ValidSession(data), nil })
+	return ok && err == nil
+}
+
+func (r *Registry) StandingsAs(ctx context.Context, code, contest string, access Access) (Standings, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return Standings{}, err
+	}
+	if a.FetchStandingsAs == nil {
+		return Standings{}, ErrUnsupported
+	}
+	if access.ExternalKey == "" || len(access.Session) == 0 {
+		return Standings{}, errors.New("missing source authorization")
+	}
+	return fetch(ctx, code, "authorized_standings", func() (Standings, error) { return a.FetchStandingsAs(ctx, contest, access) })
+}
+
+func (r *Registry) ContestInfo(ctx context.Context, code, contest string) (Standings, error) {
+	a, err := r.lookup(code)
+	if err != nil {
+		return Standings{}, err
+	}
+	if a.FetchStandings == nil {
+		return Standings{}, ErrUnsupported
+	}
+	get := a.DescribeContest
+	if get == nil {
+		get = a.FetchStandings
+	}
+	board, err := fetch(ctx, code, "contest_info", func() (Standings, error) {
+		return get(ctx, contest)
+	})
+	if err != nil {
+		return Standings{}, err
+	}
+	if board.Final && !board.Limited && board.RankCount == nil && board.Entries != nil {
+		n := len(board.Entries)
+		board.RankCount = &n
+	}
+	board.Entries = nil
+	return board, nil
 }
 
 // Keep calls synchronous. Each client must pass ctx to its network operations.

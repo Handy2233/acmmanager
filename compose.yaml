@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: acm_manager
+      ACM_DB_NAME: "${ACM_DB_NAME:-acm_manager}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      ACM_DB_PASSWORD: "${ACM_DB_PASSWORD:?Set ACM_DB_PASSWORD in .env}"
+    configs:
+      - source: database-role
+        target: /docker-entrypoint-initdb.d/01-app-role.sql
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$ACM_DB_PASSWORD\" psql -X -U acm_app -d \"$$ACM_DB_NAME\" -h 127.0.0.1 -c 'SELECT 1' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    image: "${ACM_IMAGE:-acm-manager:local}"
+    pull_policy: never
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ACM_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: "postgres://acm_app@postgres:5432/${ACM_DB_NAME:-acm_manager}?sslmode=disable"
+      PGPASSWORD: "${ACM_DB_PASSWORD:?Set ACM_DB_PASSWORD in .env}"
+      ACM_SECURE_COOKIE: "${ACM_SECURE_COOKIE:-true}"
+      ACM_TEAM_NAME: "${ACM_TEAM_NAME:-}"
+      ACM_COOKIE_NAME: "${ACM_COOKIE_NAME:-acm_session}"
+      ACM_CODEFORCES: "${ACM_CODEFORCES:-true}"
+      ACM_SYNC_INTERVAL: "${ACM_SYNC_INTERVAL:-30m}"
+      ACM_CONTEST_INTERVAL: "${ACM_CONTEST_INTERVAL:-30m}"
+      ACM_NOWCODER: "${ACM_NOWCODER:-true}"
+      ACM_LUOGU: "${ACM_LUOGU:-true}"
+      ACM_NOWCODER_SCHOOL: "${ACM_NOWCODER_SCHOOL:-}"
+      ACM_NOWCODER_SESSION_FILE: "${ACM_NOWCODER_SESSION_FILE:-}"
+      ACM_COLLECTOR_DIR: "${ACM_COLLECTOR_DIR:-}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 25s
+
+volumes:
+  pgdata:
+
+# The official Postgres entrypoint runs this once on an empty volume.
+# psql takes the value from the container environment and quotes it as data.
+configs:
+  database-role:
+    content: |
+      \getenv app_password ACM_DB_PASSWORD
+      CREATE ROLE acm_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'app_password';
+      ALTER DATABASE acm_manager OWNER TO acm_app;
+      REVOKE ALL ON DATABASE acm_manager FROM PUBLIC;

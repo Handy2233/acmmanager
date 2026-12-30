@@ -1,0 +1,26 @@
+# Only inputs needed by the Go, SQL and Vue builds enter the context.
+**
+!server/go.mod
+!server/go.sum
+!server/cmd/acm/*.go
+!server/internal/**/*.go
+!db/schema.sql
+!db/metrics.sql
+!db/migrations/*.sql
+!web/package.json
+!web/package-lock.json
+!web/tsconfig.json
+!web/vite.config.ts
+!web/index.html
+!web/public/mark.svg
+!web/src/assets/platforms/luogu.ico
+!web/src/assets/platforms/nowcoder.ico
+!web/src/assets/platforms/codeforces.png
+!web/src/**/*.ts
+!web/src/**/*.vue
+!web/src/**/*.css
+**/*_test.go
+**/*.test.ts
+**/*.spec.ts
+**/__tests__/
+**/node_modules/

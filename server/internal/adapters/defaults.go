@@ -5,30 +5,57 @@ import (
 	"errors"
 	"strings"
 
+	"acmmanager/server/internal/adapters/codeforces"
+	"acmmanager/server/internal/adapters/luogu"
+	"acmmanager/server/internal/adapters/nowcoder"
+	"acmmanager/server/internal/adapters/ojhttp"
 	"acmmanager/server/internal/platform"
 )
 
-// Defaults supplies account key rules and the allowed team templates.
-// Only wire API callbacks once the corresponding client is ready.
+// Defaults supplies only local account matching and import capabilities.
 func Defaults() []platform.Adapter {
+	return Modules(Config{})
+}
+
+type Config struct {
+	Codeforces                          bool
+	Nowcoder                            bool
+	Luogu                               bool
+	NowcoderSchool, NowcoderSessionFile string
+}
+
+func Modules(config Config) []platform.Adapter {
+	nc := platform.Adapter{Code: "nowcoder", Name: "牛客", NormalizeAccount: uid,
+		ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}}
+	if config.Nowcoder {
+		client := nowcoder.New(config.NowcoderSchool, config.NowcoderSessionFile)
+		nc.DiscoverContests = client.DiscoverContests
+		nc.FetchStandings = client.Standings
+		nc.FetchStandingsAs = client.StandingsAs
+		nc.ValidSession = ojhttp.ValidSession
+		nc.DescribeContest = client.Describe
+	}
+	lg := platform.Adapter{Code: "luogu", Name: "洛谷", NormalizeAccount: uid,
+		ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}}
+	if config.Luogu {
+		client := luogu.New()
+		lg.DiscoverContests = client.DiscoverContests
+		lg.DescribeContest = client.Describe
+		lg.FetchStandings = client.Standings
+		lg.FetchStandingsAs = client.StandingsAs
+		lg.FetchPractice = client.Profile
+		lg.FetchPracticeAs = client.ProfileAs
+		lg.ValidSession = ojhttp.ValidSession
+	}
 	return []platform.Adapter{
-		{Code: "codeforces", Name: "Codeforces", NormalizeAccount: handle,
-			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells}},
-		{Code: "nowcoder", Name: "牛客", NormalizeAccount: uid,
-			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}},
+		codeforces.Adapter(config.Codeforces),
+		nc,
 		{Code: "vjudge", Name: "VJudge", NormalizeAccount: rosterName,
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells}},
-		// Standard individual scoreboard CSV, independent of paid team exports.
-		{Code: "luogu", Name: "洛谷", NormalizeAccount: uid,
-			ImportKinds: []platform.ImportKind{platform.Results}},
+		lg,
 		{Code: "local", Name: "队内训练",
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}},
 	}
-}
-
-// Normalization for matching is separate from verifying existence and ownership.
-func handle(raw string) (string, error) {
-	return rosterName(strings.ToLower(raw))
 }
 
 // Preserve case unless the platform's account policy explicitly folds it.

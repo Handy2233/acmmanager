@@ -1,0 +1,41 @@
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: inherit;
+  scrollbar-width: thin;
+}
+.table-scroll:not(:first-child) { border-top-left-radius: 0; border-top-right-radius: 0 }
+.table-scroll:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0 }
+table { width: 100%; border-collapse: collapse; text-align: left }
+th, td {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--faint);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+th:first-child, td:first-child { padding-left: var(--gutter) }
+th:last-child, td:last-child { padding-right: var(--gutter) }
+th { padding-block: 9px; font-size: 12px; color: var(--muted); background: var(--soft); font-weight: 530; white-space: nowrap; border-top: 1px solid var(--faint) }
+td { color: var(--secondary) }
+td strong, td b { color: var(--text) }
+tr:last-child td { border-bottom: 0 }
+tbody tr:hover { background: var(--hover) }
+.compact th, .compact td { font-size: 13px; padding: 10px }
+.compact th { font-size: 12px }
+.narrow { width: 1%; white-space: nowrap }
+.nowrap { white-space: nowrap }
+.right { text-align: right }
+.wrap { overflow-wrap: anywhere; min-width: 0 }
+@media(max-width:820px) {
+  .responsive, .responsive tbody, .responsive tr { display: block }
+  .responsive tr { padding: 12px var(--gutter); border-top: 1px solid var(--faint) }
+  .responsive tr:first-child { border-top: 0 }
+  .responsive thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .responsive td, .responsive td:first-child, .responsive td:last-child {
+    width: 100%; border-bottom: 0; padding: 5px 0;
+    display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 7px; white-space: normal
+  }
+  .responsive td[data-title]::before { content: attr(data-title); color: var(--muted); font-size: 12px }
+  .responsive td.action-cell { justify-content: flex-end }
+}

@@ -20,8 +20,23 @@ type Adapter struct {
 	Code, Name       string
 	NormalizeAccount func(string) (string, error)
 	FetchSubmissions func(ctx context.Context, account, cursor string) (SubmissionPage, error)
+	// Profile totals have no submission IDs or verdicts. A profile sync
+	// never advances an individual submission checkpoint.
+	FetchPractice   func(ctx context.Context, account string) (PracticeSnapshot, error)
+	FetchPracticeAs func(ctx context.Context, account string, access Access) (PracticeSnapshot, error)
+	// The schedule covers contests starting in [from, until). It contains
+	// only public event metadata, never standings or account information.
+	DiscoverContests func(ctx context.Context, from, until time.Time) ([]ScheduledContest, error)
 	FetchStandings   func(ctx context.Context, contest string) (Standings, error)
-	ImportKinds      []ImportKind
+	// Optional authenticated view. Access is scoped to a single request
+	// from a verified, consenting leader; never copy it into job payloads.
+	FetchStandingsAs func(ctx context.Context, contest string, access Access) (Standings, error)
+	// Optional, local-only format check before replacing an installed session.
+	// The remote reader must still verify the caller's actual identity.
+	ValidSession func([]byte) bool
+	// Optional cheaper metadata query. No contestant data is sent to the UI.
+	DescribeContest func(ctx context.Context, contest string) (Standings, error)
+	ImportKinds     []ImportKind
 }
 
 // Cursor values are private to the adapter. The worker advances the durable
@@ -36,14 +51,50 @@ type SubmissionPage struct {
 // the platform, account and batch IDs based on the job it dispatched.
 type Submission struct {
 	ExternalID, ProblemKey string
+	ProblemName            string
+	Topics                 []string
+	NativeDifficulty       string
 	SubmittedAt            time.Time
 	Mode, Verdict          string
 	Final                  bool
 }
 
+type ScheduledContest struct {
+	ExternalKey, Title, Ruleset, Series string
+	StartsAt, EndsAt                    time.Time
+}
+
+// Access never crosses the HTTP API or persistence boundary. The adapter
+// must check the returned viewer's identity against ExternalKey.
+type Access struct {
+	ExternalKey string `json:"-"`
+	Session     []byte `json:"-"`
+	// Recheck a grant after waiting for rate limits and before each page.
+	Check func(context.Context) error `json:"-"`
+}
+
+func (Access) String() string   { return "[redacted]" }
+func (Access) GoString() string { return "[redacted]" }
+
 type Standings struct {
-	Final   bool
-	Entries []Entry
+	// UpdatedAt is an authoritative provider-side snapshot version. Leave
+	// it zero when the provider exposes no such clock.
+	UpdatedAt time.Time
+	Final     bool
+	Entries   []Entry
+	// Optional contest metadata for building a training event. Notice records
+	// scope limits separately from verdict finality.
+	Notice, Title, Ruleset string
+	StartsAt, EndsAt       time.Time
+	Problems               []ContestProblem
+	Limited                bool
+	Subset                 bool // intentional school or group filter
+	RankCount              *int
+	FullScore              *float64 // reliable maximum for a point-based contest only
+}
+
+type ContestProblem struct {
+	Label, Name, ExternalKey string
 }
 
 // A team has one entry, even when several accounts are listed.

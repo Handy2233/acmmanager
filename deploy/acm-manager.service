@@ -1,0 +1,27 @@
+[Unit]
+Description=ACM Manager
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=exec
+User=acm-manager
+Group=acm-manager
+WorkingDirectory=/opt/acm-manager/current
+EnvironmentFile=/etc/acm-manager/app.env
+ExecStartPre=/opt/acm-manager/current/bin/acm check
+ExecStart=/opt/acm-manager/current/bin/acm serve
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
