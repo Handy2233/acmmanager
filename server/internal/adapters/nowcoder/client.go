@@ -73,7 +73,7 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	if err != nil {
 		return nil, invalid
 	}
-	req.Header.Set("User-Agent", "ACM-Manager/1.0")
+	req.Header.Set("User-Agent", auth.userAgent())
 	for _, cookie := range auth.cookies {
 		req.AddCookie(cookie)
 	}

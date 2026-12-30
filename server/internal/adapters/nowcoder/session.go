@@ -17,6 +17,16 @@ type session struct {
 	expectedUID int64
 	cookies     []*http.Cookie
 	recheck     func(context.Context) error
+	dedicated   bool
+}
+
+// Keep the client identity explicit. Only the dedicated account requests
+// the mobile view. Calendar reads and individual grants share this client.
+func (s session) userAgent() string {
+	if s.dedicated {
+		return "ACM-Manager/1.0 (Mobile)"
+	}
+	return "ACM-Manager/1.0"
 }
 
 func (c *Client) session(access *platform.Access) (session, error) {
@@ -49,7 +59,7 @@ func (c *Client) session(access *platform.Access) (session, error) {
 	if err != nil {
 		return auth, denied
 	}
-	return session{cookies: cookies}, nil
+	return session{cookies: cookies, dedicated: true}, nil
 }
 
 func (s session) check(uid int64) error {
