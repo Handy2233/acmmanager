@@ -1,4 +1,4 @@
-# ACM Manager 1.3.0
+# ACM Manager 1.3.3
 
 面向单校 ACM 队的训练管理与评估系统。教练组织个人赛、核对成绩、安排补题并发布报告。队员查看自己的比赛与训练记录，提交完成凭证或申请更正。牛客系列赛、洛谷公开个人赛和 Codeforces Div 赛程由服务端自动收录，竞赛表现、日常成长、出勤考核与选拔试算分别展示。
 
@@ -12,7 +12,7 @@ Go 服务负责身份认证、平台接入、后台任务和 API，并同源托�
 | Docker 主机 | 按 [Compose 部署手册](docs/deployment.md)构建应用，初始化 PostgreSQL 并创建教练 |
 | 开发工作区 | 使用下方快速开始流程，默认监听本机 8080 端口 |
 
-在 Linux 构建机上执行 `make release`，生成 `dist/acm-manager-1.3.0-linux-<架构>.tar.gz` 和同名 SHA-256 校验文件。支持 `amd64`、`arm64`，可在构建时指定 `RELEASE_ARCH=arm64`。发行包仅包含程序、网页、SQL、接口契约、安装文档及服务配置模板。安装主机无需 Go 或 Node.js。
+在 Linux 构建机上执行 `make release`，生成 `dist/acm-manager-1.3.3-linux-<架构>.tar.gz` 和同名 SHA-256 校验文件。支持 `amd64`、`arm64`，可在构建时指定 `RELEASE_ARCH=arm64`。发行包仅包含程序、网页、SQL、接口契约、安装文档及服务配置模板。安装主机无需 Go 或 Node.js。
 
 ## 快速开始
 
@@ -122,7 +122,7 @@ VJudge 自办赛、队内赛、虚拟赛和窗口外的比赛仍可手工创建�
 
 ## 开发与运营资料
 
-- [工程结构与模块边界](docs/engineering.md)及[OpenAPI 1.3.0](api/openapi.yaml)
+- [工程结构与模块边界](docs/engineering.md)及[OpenAPI 1.3.3](api/openapi.yaml)
 - [服务端集中采集和成绩文件](docs/collection.md)、[Codeforces 同步](docs/codeforces.md)及[新增平台](docs/platforms.md)
 - [量化评估规则、同场选拔和缺失值处理](docs/evaluation.md)
 - [数据库基线](db/schema.sql)、[统计查询](db/metrics.sql)与[后续迁移](db/migrations)
