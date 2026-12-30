@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"acmmanager/server/internal/adapters/ojhttp"
 )
 
 type failure struct {
@@ -48,10 +50,12 @@ const baseURL = "https://ac.nowcoder.com"
 const pageSize = 50
 const maxPages = 40
 
+var siteBudget = ojhttp.NewLimiter(2 * time.Second)
+
 type Client struct {
 	http                *http.Client
 	school, sessionFile string
-	limit               *limiter
+	limit               *ojhttp.Limiter
 }
 
 // No client-supplied URLs, shared cookie jar or credentials in job payloads.
@@ -69,11 +73,11 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	if err != nil {
 		return nil, invalid
 	}
-	req.Header.Set("User-Agent", "ACM-Manager/1.0")
+	req.Header.Set("User-Agent", auth.userAgent())
 	for _, cookie := range auth.cookies {
 		req.AddCookie(cookie)
 	}
-	if err := c.limit.start(ctx, auth.recheck); err != nil {
+	if err := c.limit.Start(ctx, auth.recheck); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -89,7 +93,7 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusTooManyRequests {
-		c.limit.backoff(response.Header.Get("Retry-After"))
+		c.limit.Backoff(response.Header.Get("Retry-After"))
 		return nil, rateLimited
 	}
 	if response.StatusCode >= 500 {
@@ -142,9 +146,17 @@ func (c *Client) event(ctx context.Context, id string, auth session) (eventInfo,
 func (c *Client) page(ctx context.Context, id string, n int, auth session) (ranking, error) {
 	// ALL includes both official and starred contestants. The contest-time flag
 	// excludes later practice, which can otherwise look like participation.
-	args := url.Values{"id": {id}, "rankScope": {"ALL"}, "onlyContestRank": {"true"}, "page": {strconv.Itoa(n)}, "limit": {strconv.Itoa(pageSize)}}
-	if c.school != "" && len(auth.cookies) > 0 {
+	args := url.Values{"id": {id}, "rankScope": {"ALL"}, "onlyContestRank": {"true"}}
+	if c.school != "" {
+		// Use the site's school search. A positive limit can restrict the
+		// population before the search, hiding schools outside the first page.
 		args.Set("searchUserName", c.school)
+		args.Set("limit", "0")
+	} else {
+		args.Set("limit", strconv.Itoa(pageSize))
+	}
+	if n > 1 || c.school == "" {
+		args.Set("page", strconv.Itoa(n))
 	}
 	data, err := c.request(ctx, "/acm-heavy/acm/contest/real-time-rank-data?"+args.Encode(), 8<<20, auth)
 	if err != nil {

@@ -27,7 +27,7 @@ type Service struct {
 func New(db *pgxpool.Pool, registry *platform.Registry, dir string) *Service {
 	s := &Service{db: db, registry: registry, dir: dir, codes: []string{}}
 	for _, p := range registry.List() {
-		if p.CollectorStandings {
+		if p.CollectorStandings || p.CollectorPractice {
 			s.codes = append(s.codes, p.Code)
 		}
 	}

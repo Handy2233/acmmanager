@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"acmmanager/server/internal/adapters/codeforces"
+	"acmmanager/server/internal/adapters/luogu"
 	"acmmanager/server/internal/adapters/nowcoder"
+	"acmmanager/server/internal/adapters/ojhttp"
 	"acmmanager/server/internal/platform"
 )
 
@@ -18,6 +20,7 @@ func Defaults() []platform.Adapter {
 type Config struct {
 	Codeforces                          bool
 	Nowcoder                            bool
+	Luogu                               bool
 	NowcoderSchool, NowcoderSessionFile string
 }
 
@@ -29,17 +32,27 @@ func Modules(config Config) []platform.Adapter {
 		nc.DiscoverContests = client.DiscoverContests
 		nc.FetchStandings = client.Standings
 		nc.FetchStandingsAs = client.StandingsAs
-		nc.ValidSession = nowcoder.ValidSession
+		nc.ValidSession = ojhttp.ValidSession
 		nc.DescribeContest = client.Describe
+	}
+	lg := platform.Adapter{Code: "luogu", Name: "洛谷", NormalizeAccount: uid,
+		ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}}
+	if config.Luogu {
+		client := luogu.New()
+		lg.DiscoverContests = client.DiscoverContests
+		lg.DescribeContest = client.Describe
+		lg.FetchStandings = client.Standings
+		lg.FetchStandingsAs = client.StandingsAs
+		lg.FetchPractice = client.Profile
+		lg.FetchPracticeAs = client.ProfileAs
+		lg.ValidSession = ojhttp.ValidSession
 	}
 	return []platform.Adapter{
 		codeforces.Adapter(config.Codeforces),
 		nc,
 		{Code: "vjudge", Name: "VJudge", NormalizeAccount: rosterName,
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells}},
-		// Standard individual scoreboard CSV, independent of paid team exports.
-		{Code: "luogu", Name: "洛谷", NormalizeAccount: uid,
-			ImportKinds: []platform.ImportKind{platform.Results}},
+		lg,
 		{Code: "local", Name: "队内训练",
 			ImportKinds: []platform.ImportKind{platform.Results, platform.Cells, platform.Tasks}},
 	}

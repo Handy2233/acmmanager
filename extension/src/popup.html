@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>洛谷训练记录</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+<header><span class="logo">A</span><strong>ACM Manager</strong><span id="state">未配对</span></header>
+<main>
+  <h1>洛谷训练记录</h1>
+  <div class="server">
+    <p id="host"></p>
+    <button id="settings" type="button">服务器设置</button>
+  </div>
+  <p id="permission" hidden>连接权限未开启，请进入服务器设置，保存地址并允许访问。</p>
+  <p id="plaintext" hidden>局域网 HTTP 连接未加密，请确认网络和地址可信。</p>
+  <form id="connect" hidden>
+    <label for="code">一次性配对码</label>
+    <input id="code" type="password" autocomplete="off" required maxlength="43" placeholder="从平台账号的「记录插件」复制">
+    <p>只记录本人新提交的题号、提交编号、时间、类型和页面显示的评测结果。不会上传源码、密码或 Cookie。</p>
+    <p>洛谷对收集提交记录有限制。请先确认已获允许，再启用此功能。</p>
+    <label class="consent"><input id="consent" type="checkbox" required>我同意将本人记录上传至以上校队服务</label>
+    <button id="pair" class="main" type="submit">配对并启用</button>
+  </form>
+  <section id="paired" hidden>
+    <h2 id="account"></h2>
+    <div class="counts">
+      <div>已上传事件<b id="sent"></b></div>
+      <div>待上传<b id="pending"></b></div>
+      <div>待出结果<b id="watching"></b></div>
+    </div>
+    <p id="last"></p>
+    <p>请保留评测结果页直到终判。插件不会主动查询洛谷。移除本机配对会清空待传记录，服务端授权可在校队工作台撤销。</p>
+    <div class="actions">
+      <button id="toggle"></button>
+      <button id="retry">重试上传</button>
+    </div>
+    <button id="forget">移除本机配对</button>
+  </section>
+  <p id="error" role="alert"></p>
+  <button id="open" class="link" disabled>打开校队平台账号 ↗</button>
+</main>
+</body>
+</html>

@@ -1,13 +1,13 @@
 package nowcoder
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 
+	"acmmanager/server/internal/adapters/ojhttp"
 	"acmmanager/server/internal/platform"
 )
 
@@ -17,33 +17,20 @@ type session struct {
 	expectedUID int64
 	cookies     []*http.Cookie
 	recheck     func(context.Context) error
+	dedicated   bool
 }
 
-const maxSessionBytes = 8192
+// Chrome's reduced Android phone UA uses a fixed OS version and model.
+// https://www.chromium.org/updates/ua-reduction/
+const androidChromeUA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
 
-// ValidSession validates the format offline before a credential rotation.
-func ValidSession(data []byte) bool {
-	_, err := parseCookies(data)
-	return err == nil
-}
-
-func parseCookies(data []byte) ([]*http.Cookie, error) {
-	if len(data) > maxSessionBytes {
-		return nil, expired
+// Choose per read so concurrent calendar and individual requests keep their
+// existing headers even when the same client uses a dedicated account.
+func (s session) userAgent() string {
+	if s.dedicated {
+		return androidChromeUA
 	}
-	// Accept one conventional file terminator, never embedded headers.
-	if bytes.HasSuffix(data, []byte("\n")) {
-		data = bytes.TrimSuffix(data, []byte("\n"))
-		data = bytes.TrimSuffix(data, []byte("\r"))
-	}
-	if bytes.ContainsAny(data, "\r\n") {
-		return nil, expired
-	}
-	cookies, err := http.ParseCookie(string(bytes.TrimSpace(data)))
-	if err != nil || len(cookies) == 0 {
-		return nil, expired
-	}
-	return cookies, nil
+	return "ACM-Manager/1.0"
 }
 
 func (c *Client) session(access *platform.Access) (session, error) {
@@ -53,9 +40,9 @@ func (c *Client) session(access *platform.Access) (session, error) {
 		if err != nil || uid <= 0 || strconv.FormatInt(uid, 10) != access.ExternalKey {
 			return auth, mismatch
 		}
-		cookies, err := parseCookies(access.Session)
+		cookies, err := ojhttp.Cookies(access.Session)
 		if err != nil {
-			return auth, err
+			return auth, expired
 		}
 		return session{expectedUID: uid, cookies: cookies, recheck: access.Check}, nil
 	}
@@ -67,16 +54,16 @@ func (c *Client) session(access *platform.Access) (session, error) {
 		return auth, denied
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxSessionBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, ojhttp.MaxSessionBytes+1))
 	if err != nil {
 		return auth, denied
 	}
 	defer clear(data)
-	cookies, err := parseCookies(data)
+	cookies, err := ojhttp.Cookies(data)
 	if err != nil {
 		return auth, denied
 	}
-	return session{cookies: cookies}, nil
+	return session{cookies: cookies, dedicated: true}, nil
 }
 
 func (s session) check(uid int64) error {

@@ -33,7 +33,7 @@ type job struct {
 	attempt int
 }
 
-// Run processes at most one request per source at a time. Other platform
+// Run processes one queued job per platform at a time. Other platform
 // queues continue independently when one upstream service is slow.
 // Passing a non-positive interval disables automatic but not manual sync.
 func (s *Service) Run(ctx context.Context, interval time.Duration) {
@@ -58,12 +58,12 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 func (s *Service) loop(ctx context.Context, info platform.Info, interval time.Duration) {
 	var next time.Time
 	idle := 2 * time.Second
-	if !info.SyncSubmissions && !info.SyncStandings {
+	if !info.SyncSubmissions && !info.SyncPractice && !info.SyncStandings {
 		// Still drain stale jobs after a configuration change.
 		idle = time.Minute
 	}
 	for ctx.Err() == nil {
-		if info.SyncSubmissions && interval > 0 && !time.Now().Before(next) {
+		if (info.SyncSubmissions || info.SyncPractice) && interval > 0 && !time.Now().Before(next) {
 			scheduleCtx, cancel := context.WithTimeout(ctx, time.Minute)
 			if err := s.schedule(scheduleCtx, info.Code, interval); err != nil && ctx.Err() == nil {
 				slog.Warn("automatic sync scheduling failed", "platform", info.Code)

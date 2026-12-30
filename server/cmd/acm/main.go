@@ -24,7 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const version = "1.1.0"
+const version = "1.3.3"
 
 func main() {
 	if err := run(); err != nil {
@@ -78,7 +78,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	luogu, err := toggle("ACM_LUOGU", true)
+	if err != nil {
+		return err
+	}
 	registry, err := platform.New(adapters.Modules(adapters.Config{
+		Luogu:      luogu,
 		Codeforces: cf, Nowcoder: nowcoder, NowcoderSchool: os.Getenv("ACM_NOWCODER_SCHOOL"),
 		NowcoderSessionFile: os.Getenv("ACM_NOWCODER_SESSION_FILE"),
 	})...)

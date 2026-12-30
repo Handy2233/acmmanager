@@ -1,0 +1,34 @@
+* { box-sizing:border-box }
+:root { color-scheme:light dark; --bg:#f3f6f9; --card:#fff; --text:#162e42; --muted:#546a7e; --line:#d6e1ea; --green:#00755f; --tint:#ebf8f3; --error:#b74431 }
+body { margin:0; font:15px/1.65 system-ui,sans-serif; color:var(--text); background:var(--bg) }
+main { max-width:620px; margin:clamp(22px,7vh,80px) auto; padding:0 16px }
+header,.row,.actions { display:flex; align-items:center; gap:10px }
+header { font-size:18px; font-weight:700; margin:0 0 18px }
+.logo { color:white; background:#007d67; padding:1px 10px; border-radius:10px }
+.sub { margin-left:auto; color:var(--muted); font-size:13px; font-weight:500 }
+section { padding:clamp(17px,4vw,30px); background:var(--card); border-radius:18px; border:1px solid var(--line); box-shadow:0 8px 28px #163d5510 }
+h1 { margin:0 0 18px; font-size:23px }
+.current { border-radius:12px; padding:14px 17px; margin-bottom:20px; background:var(--tint); font-size:13px; color:var(--green) }
+.current strong { margin-left:auto }
+.current b { display:block; font-size:16px; margin-top:5px; overflow-wrap:anywhere; color:var(--text) }
+label { font-weight:600 }
+input,button { border:1px solid var(--line); border-radius:9px; padding:10px 15px; background:var(--card); color:inherit; font:inherit }
+input { width:100%; margin-top:7px }
+input:focus-visible,button:focus-visible { outline:3px solid #30a78e75 }
+input[aria-invalid=true] { border-color:var(--error) }
+button { cursor:pointer; font-weight:600 }
+button:not(:disabled):hover { border-color:var(--green) }
+button:disabled { opacity:.5; cursor:default }
+.primary { color:white; background:#007d67; border-color:#007d67 }
+p,footer { font-size:13px; color:var(--muted); margin:8px 0 0; overflow-wrap:anywhere }
+footer { margin:18px 4px }
+#choices,.actions { flex-wrap:wrap; margin-top:14px }
+#choices button { padding:4px 10px; font-size:13px; color:var(--green); max-width:100%; overflow-wrap:anywhere }
+.actions { margin-top:22px }
+.actions button { flex:1; white-space:nowrap; font-size:14px }
+#result { color:var(--green); font-weight:600 }
+#result:empty { display:none }
+#result.bad { color:var(--error) }
+@media(prefers-color-scheme:dark) {
+  :root { --bg:#0f1a25; --card:#18293a; --line:#385061; --text:#edf5fc; --muted:#b6c8d6; --green:#82e6cd; --tint:#113d37; --error:#ffa89d }
+}

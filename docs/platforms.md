@@ -10,10 +10,12 @@
 |---|---|---|
 | `NormalizeAccount` | `bindAccount` | 规范化账号键。账号是否存在及是否属于申请人需要另行核验 |
 | `FetchSubmissions` | `syncSubmissions` | 输入已核验个人账号和游标，返回个人提交页。必须同时提供账号规范化 |
+| `FetchPractice` | `syncPractice` | 已核验账号的练习汇总。与逐条提交同步分开，当前每个平台只使用一种账号调度模式 |
+| `FetchPracticeAs` | `collectorPractice` | 在普通账号授权范围内核对练习汇总，需同时配置 `FetchPractice` |
 | `DiscoverContests` | `discoverContests` | 输入起止时间，返回窗口内开赛的公开赛事。只包含比赛编号、标题、系列、赛制与起止时间 |
 | `FetchStandings` | `syncStandings` | 输入平台比赛编号，返回含终榜状态的场次结果。可独立于个人账号同步 |
 | `FetchStandingsAs` | `collectorStandings` | 使用一份授权读取个人榜单，同时需要 `NormalizeAccount` 和 `FetchStandings` |
-| `ValidSession` | 随授权采集使用 | 可选的离线格式检查，安装前调用，不访问外站 |
+| `ValidSession` | 随榜单或练习汇总授权采集使用 | 可选的离线格式检查，安装前调用，不访问外站 |
 | `DescribeContest` | 随 `syncStandings` 使用 | 可选的轻量赛程查询。未配置时从榜单中取元数据，接口只返回赛程与题目，剔除参赛者 |
 | `ImportKinds` | `importKinds` | 允许使用的队内标准 CSV 模板。`results` 为总榜，`cells` 为逐题结果，`tasks` 为任务凭证 |
 

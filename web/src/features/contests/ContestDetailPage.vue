@@ -151,6 +151,7 @@ async function save() {
       </div>
       <p class="hint" v-if="c.platform === 'nowcoder' && c.kind !== 'virtual'">按赛时总榜计算，正式参赛和打星成绩均计入，不含赛后练习。</p>
       <p class="hint" v-else-if="c.platform === 'codeforces' && c.kind !== 'virtual'">按官方公开榜计算，不含赛后练习。</p>
+      <p class="hint" v-else-if="c.platform === 'luogu' && c.kind !== 'virtual'">洛谷个人赛按已核验的数字 UID 匹配开放榜单。未匹配到的成绩需单独核对，本场不参加牛客和 Codeforces 的难度加权。</p>
       <ScoringPanel v-if="c.scoring" :contest="c" :score="c.scoring" :editable="editable" :disabled="collecting" @updated="changed" />
       <div v-if="editable && c.discovered && c.phase !== 'final'" class="row between subsection">
         <div>

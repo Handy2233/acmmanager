@@ -147,7 +147,7 @@ func (s *Service) enabled(code, kind string) error {
 		if p.Code != code {
 			continue
 		}
-		if (kind == accountJob && p.SyncSubmissions) || (kind == contestJob && p.SyncStandings) {
+		if (kind == accountJob && (p.SyncSubmissions || p.SyncPractice)) || (kind == contestJob && p.SyncStandings) {
 			return nil
 		}
 		return &inputError{422, "CAPABILITY_UNSUPPORTED", "该平台未启用此同步能力"}

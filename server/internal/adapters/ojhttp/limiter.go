@@ -1,4 +1,5 @@
-package nowcoder
+// Package ojhttp shares HTTP request controls between platform adapters.
+package ojhttp
 
 import (
 	"context"
@@ -9,25 +10,25 @@ import (
 	"time"
 )
 
-// Sessions, anonymous requests and calendars share one process-wide budget.
-// The queue serializes starts only. A response may arrive while another
-// request is waiting, so a 429 must be able to extend that wait.
-var siteBudget = newLimiter(2 * time.Second)
-
-type limiter struct {
+// Limiter bounds request starts for a single site. Each platform creates
+// its own instance shared by all its identities, public and private.
+type Limiter struct {
 	queue    chan struct{}
 	interval time.Duration
 	mu       sync.Mutex
 	next     time.Time
 }
 
-func newLimiter(interval time.Duration) *limiter {
-	return &limiter{queue: make(chan struct{}, 1), interval: interval}
+func NewLimiter(interval time.Duration) *Limiter {
+	return &Limiter{queue: make(chan struct{}, 1), interval: interval}
 }
 
-// Keep the turn while revalidating the grant, not while reading the HTTP
+// Interval returns the minimum gap between starts.
+func (l *Limiter) Interval() time.Duration { return l.interval }
+
+// Start keeps the turn while revalidating the grant, not while reading the HTTP
 // response. A slow check must not consume the gap between request starts.
-func (l *limiter) start(ctx context.Context, check func(context.Context) error) error {
+func (l *Limiter) Start(ctx context.Context, check func(context.Context) error) error {
 	select {
 	case l.queue <- struct{}{}:
 		defer func() { <-l.queue }()
@@ -60,7 +61,7 @@ func (l *limiter) start(ctx context.Context, check func(context.Context) error) 
 	}
 }
 
-func (l *limiter) wait(ctx context.Context) error {
+func (l *Limiter) wait(ctx context.Context) error {
 	for {
 		l.mu.Lock()
 		delay := time.Until(l.next)
@@ -79,7 +80,7 @@ func (l *limiter) wait(ctx context.Context) error {
 	}
 }
 
-func (l *limiter) backoff(retryAfter string) {
+func (l *Limiter) Backoff(retryAfter string) {
 	now := time.Now()
 	until := now.Add(30 * time.Second)
 	value := strings.TrimSpace(retryAfter)

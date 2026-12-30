@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: ACM 校队训练系统
-  version: 1.1.0
+  version: 1.3.3
   description: |
-    所有业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
-    部署时可通过 `ACM_COOKIE_NAME` 调整。除登录外，所有写请求还需附上
+    除独立设备的配对与上报外，业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
+    部署时可通过 `ACM_COOKIE_NAME` 调整。除登录、设备配对和上报外，所有写请求还需附上
     `X-CSRF-Token`，其值来自登录或查询会话的 `csrfToken`。首次登录或重置密码后，
     `mustChangePassword=true` 的用户只能查询会话、改密和退出。改密后需要重新登录。
 
@@ -12,11 +12,11 @@ info:
     报表日期按北京时间计算，包含 from 当天，不含 until 当天，跨度为 1 至 366 天。until 最晚为明天，含今天的报告截至计算时点。
     百分比范围为 0 至 100。缺失值使用 null，计数 0 表示有据可查的零或明确的记录条数。
 
-    队员仅可访问本人明细。组长仍是队员，可额外刷新赛程并管理本人的榜单采集授权。
+    队员仅可访问本人明细。组长仍是队员，可额外刷新赛程并管理本人的榜单和练习汇总采集授权。
     教练负责训练、复核和发布。管理员可维护系统账号、任免组长、撤销授权和查询作业状态，
     不自动获得教练权限。服务端独立校验每次请求。平台能力以已注册的适配器为准。
 
-    JSON 请求限制为 1 MiB。常见错误包括 400 参数错误、401 登录失效、403 权限或请求校验失败、
+    普通 JSON 请求限制为 1 MiB，训练提交导入的 JSON 请求上限为 5 MiB，其中 CSV 文件上限为 2 MiB。常见错误包括 400 参数错误、401 登录失效、403 权限或请求校验失败、
     404 记录不可见、409 冲突、412 预览过期、413 内容过大、415 请求格式错误、422 业务校验失败、
     429 限流、500 内部错误、502 平台不可用、503 数据库不可用。排查时使用响应中的请求编号。
 servers:
@@ -307,7 +307,7 @@ paths:
       summary: 管理员授予或撤销在队队员的组长职责
       description: |
         只接受在队的 member 账号，教练、管理员和已归档账号不可设为组长。操作不会改变原有角色。
-        撤销职责时，同时撤销该队员的全部榜单采集授权。再次授予职责后，须由本人重新授权。
+        撤销职责时，同时撤销该队员的全部采集授权。再次授予职责后，须由本人重新授权。
       parameters:
         - $ref: '#/components/parameters/Id'
       security: [{ session: [], csrf: [] }]
@@ -340,8 +340,8 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Platform' }
               example:
-                - { code: nowcoder, name: 牛客, bindAccount: true, syncSubmissions: false, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
-                - { code: luogu, name: 洛谷, bindAccount: true, syncSubmissions: false, discoverContests: false, syncStandings: false, collectorStandings: false, importKinds: [results] }
+                - { code: nowcoder, name: 牛客, bindAccount: true, syncSubmissions: false, syncPractice: false, collectorPractice: false, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
+                - { code: luogu, name: 洛谷, bindAccount: true, syncSubmissions: false, syncPractice: true, collectorPractice: true, discoverContests: true, syncStandings: true, collectorStandings: true, importKinds: [results, cells, tasks] }
         default: { $ref: '#/components/responses/Failure' }
   /platforms/{platform}/contests/{externalKey}:
     get:
@@ -434,12 +434,175 @@ paths:
       responses:
         '204': { description: 已停用，保留历史证据 }
         default: { $ref: '#/components/responses/Failure' }
+  /accounts/{accountId}/luogu-device:
+    get:
+      operationId: getLuoguDevice
+      tags: [平台与同步]
+      summary: 本人或教练查看设备状态和最近上报，按记录编号倒序
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: before, in: query, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: 设备状态和独立于已确认提交的观察记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceView' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: issueLuoguPairing
+      tags: [平台与同步]
+      summary: 本人生成十分钟有效的一次性配对码，原设备同时失效
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '200':
+          description: 只在本次响应中提供配对码
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expiresAt]
+                properties:
+                  code: { type: string, minLength: 43, maxLength: 43 }
+                  expiresAt: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: revokeLuoguDevice
+      tags: [平台与同步]
+      summary: 本人撤销配对，停止接收设备记录
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '204': { description: 设备及待使用的配对码已失效 }
+        default: { $ref: '#/components/responses/Failure' }
+  /passive/luogu/pair:
+    post:
+      operationId: pairLuoguDevice
+      tags: [平台与同步]
+      summary: 使用一次性配对码换取仅上报令牌
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string, minLength: 43, maxLength: 43 }
+      responses:
+        '200':
+          description: 只返回一次令牌，浏览器不得传递给网页
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [uid, token, expiresAt]
+                properties:
+                  uid: { type: string }
+                  token: { type: string, minLength: 43, maxLength: 43 }
+                  expiresAt: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Failure' }
+  /passive/luogu/events:
+    post:
+      operationId: reportLuoguEvent
+      tags: [平台与同步]
+      summary: 只接收已配对队员本人的单次提交或判题状态
+      security: [{ device: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [uid, submissionId, problemKey, submittedAt, mode, verdict]
+              properties:
+                uid: { type: string }
+                submissionId: { $ref: '#/components/schemas/Id' }
+                problemKey: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,99}$' }
+                submittedAt: { type: integer, format: int64, description: 平台提交的 Unix 秒数 }
+                mode: { type: string, enum: [practice, contest, virtual, unofficial] }
+                verdict: { $ref: '#/components/schemas/DeviceVerdict' }
+                score: { type: number, nullable: true, minimum: 0, maximum: 1000000000 }
+      responses:
+        '204': { description: 已接收或幂等重放 }
+        default: { $ref: '#/components/responses/Failure' }
+  /accounts/{accountId}/practice:
+    get:
+      operationId: getAccountPractice
+      tags: [平台与同步]
+      summary: 本人或教练查看已核验账号的训练明细
+      description: 按北京时间，包含今天。个人提交按终判和原题统计，首解以该账号全部已知历史为准。最近一百题按最后一次提交倒序。主页汇总独立展示，未披露的日统计为 null。
+      parameters:
+        - { in: path, name: accountId, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - { in: query, name: days, schema: { type: integer, enum: [7, 30, 90, 180], default: 30 } }
+      responses:
+        '200':
+          description: 账号训练概览
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountPractice' }
+        default: { $ref: '#/components/responses/Failure' }
+  /practice-imports/preview:
+    post:
+      operationId: previewPracticeImport
+      tags: [平台与同步]
+      summary: 教练预览洛谷训练提交文件
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PracticeUpload' }
+      responses:
+        '200':
+          description: 按已核验账号统计的预览，不写入训练数据
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PracticePlan' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /practice-imports/confirm:
+    post:
+      operationId: confirmPracticeImport
+      tags: [平台与同步]
+      summary: 教练确认洛谷训练提交文件
+      security: [{ session: [], csrf: [] }]
+      parameters:
+        - { name: If-Match, in: header, required: true, schema: { type: string }, description: 上次预览的原始 etag }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PracticeConfirmation' }
+      responses:
+        '200':
+          description: 按已核验账号统计的导入结果
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PracticePlan' }
+        '412': { $ref: '#/components/responses/Failure' }
+        '428': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
   /accounts/{accountId}/sync:
     post:
       operationId: queueSync
       tags: [平台与同步]
-      summary: 本人或教练为已核验账号申请增量同步
-      description: 平台由绑定决定。未启用平台返回 PLATFORM_UNAVAILABLE，不支持此能力返回 CAPABILITY_UNSUPPORTED。
+      summary: 本人或教练为已核验账号申请同步提交或练习汇总
+      description: CF 同步个人提交，洛谷同步可见练习汇总。平台由绑定决定。未启用平台返回 PLATFORM_UNAVAILABLE，不支持此能力返回 CAPABILITY_UNSUPPORTED。
       parameters:
         - name: accountId
           in: path
@@ -474,7 +637,7 @@ paths:
     get:
       operationId: getCollectors
       tags: [平台与同步]
-      summary: 组长、教练和管理员查看榜单采集授权与归并结果
+      summary: 组长、教练和管理员查看采集授权与榜单核对结果
       description: |
         组长只可查看本人可授权的账号，以及自动收录赛事中不含其他组长身份的归并摘要。
         教练和管理员可查看各来源的授权状态。externalKey 仅向账号本人显示，本接口不返回会话文件和个人成绩。
@@ -528,7 +691,7 @@ paths:
       tags: [平台与同步]
       summary: 教练或在队组长查看比赛日程的最近刷新状态
       description: |
-        只列出有日程发现能力的平台。牛客覆盖周赛、月赛、练习赛和挑战赛，Codeforces 覆盖带 Div. 分区的个人赛。
+        只列出有日程发现能力的平台。牛客覆盖周赛、月赛、练习赛和挑战赛，Codeforces 覆盖带 Div. 分区的个人赛，洛谷覆盖官方和个人公开的单人比赛。
         校队日程与单场赛果分开采集。教练可在比赛的 collection 字段中查看单场榜单进度。
       responses:
         '200':
@@ -753,7 +916,7 @@ paths:
       summary: 教练请求同步一场比赛的赛时榜单
       description: |
         仅限已关联外部编号、已结束、未取消的非虚拟个人赛。牛客赛时总榜同等计入正式参赛和打星参赛，
-        排除赛后练习。CF 使用可访问的正式个人榜。仅匹配已核验的在队账号。
+        排除赛后练习。CF 使用可访问的正式个人榜，洛谷读取可见且已解封的个人榜单。仅匹配已核验的在队账号。
         自动场次按在队队员匹配并同步更新本场缓存，手工场次按应到名单匹配。
         任务完成后读取 `GET /jobs/{jobId}` 返回的 preview，仍需教练确认导入。
       parameters:
@@ -992,10 +1155,16 @@ paths:
       summary: 教练确认未复核的小结并计入个人训练统计
       parameters:
         - $ref: '#/components/parameters/Id'
+        - name: If-Match
+          in: header
+          required: true
+          description: 原样传递 GET /logs 中待复核小结的 etag，包含两端双引号。缺失或不匹配时须刷新后重新核对。
+          schema: { $ref: '#/components/schemas/TrainingLogTag' }
       security: [{ session: [], csrf: [] }]
       responses:
         '200': { $ref: '#/components/responses/Resource' }
         '409': { $ref: '#/components/responses/Failure' }
+        '412': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
 
   /overview:
@@ -1361,6 +1530,7 @@ paths:
 
 components:
   securitySchemes:
+    device: { type: http, scheme: bearer, description: 仅允许向本人已核验的洛谷绑定上报 }
     session:
       type: apiKey
       in: cookie
@@ -1572,14 +1742,150 @@ components:
     ImportKind:
       type: string
       enum: [results, cells, tasks]
+    DeviceVerdict:
+      type: string
+      enum: [PENDING, AC, WA, TLE, MLE, RE, CE, OLE, PE, PARTIAL, UKE, UNACCEPTED, INVALID]
+    DeviceView:
+      type: object
+      additionalProperties: false
+      required: [state, expiresAt, lastUploadAt, items, more]
+      properties:
+        state: { type: string, enum: ['off', pending, paired, expired] }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        lastUploadAt: { type: string, format: date-time, nullable: true }
+        more: { type: boolean }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, submissionId, problemKey, submittedAt, mode, verdict, score, reviewed]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              submissionId: { $ref: '#/components/schemas/Id' }
+              problemKey: { type: string }
+              submittedAt: { type: string, format: date-time }
+              mode: { type: string, enum: [practice, contest, virtual, unofficial] }
+              verdict: { $ref: '#/components/schemas/DeviceVerdict' }
+              score: { type: number, nullable: true }
+              reviewed: { type: boolean, description: 同一账号和提交号已存在正式记录 }
+    PracticeUpload:
+      type: object
+      additionalProperties: false
+      required: [platform, csv]
+      properties:
+        platform: { type: string, enum: [luogu] }
+        csv: { type: string, minLength: 1, description: 校队获准使用的 UTF-8 明细。上限 2 MiB 和一万条记录，列定义见采集手册 }
+    PracticeConfirmation:
+      type: object
+      additionalProperties: false
+      required: [platform, csv]
+      properties:
+        platform: { type: string, enum: [luogu] }
+        csv: { type: string, minLength: 1, description: 校队获准使用的 UTF-8 明细。上限 2 MiB 和一万条记录，列定义见采集手册 }
+        reason: { type: string, maxLength: 300, description: 更新已有提交时须填写原因 }
+    PracticePlan:
+      type: object
+      additionalProperties: false
+      required: [etag, rows, duplicates, accounts, added, updated, unchanged, items]
+      properties:
+        etag: { type: string }
+        rows: { type: integer, minimum: 0 }
+        duplicates: { type: integer, minimum: 0 }
+        accounts: { type: integer, minimum: 0 }
+        added: { type: integer, minimum: 0 }
+        updated: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+        items: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/PracticeOwner' } }
+    PracticeOwner:
+      type: object
+      additionalProperties: false
+      required: [memberId, memberCode, displayName, accountId, uid, added, updated, unchanged]
+      properties:
+        memberId: { $ref: '#/components/schemas/Id' }
+        memberCode: { type: string }
+        displayName: { type: string }
+        accountId: { $ref: '#/components/schemas/Id' }
+        uid: { type: string }
+        added: { type: integer, minimum: 0 }
+        updated: { type: integer, minimum: 0 }
+        unchanged: { type: integer, minimum: 0 }
+    AccountPractice:
+      type: object
+      additionalProperties: false
+      required: [accountId, platform, asOf, from, through, days, profile, stats, daily, problems]
+      properties:
+        accountId: { $ref: '#/components/schemas/Id' }
+        platform: { type: string }
+        asOf: { type: string, format: date-time }
+        from: { type: string, format: date }
+        through: { type: string, format: date }
+        days: { type: integer, enum: [7, 30, 90, 180] }
+        profile: { $ref: '#/components/schemas/PracticeProfile' }
+        stats: { $ref: '#/components/schemas/PracticeStats' }
+        daily: { type: array, maxItems: 180, items: { $ref: '#/components/schemas/PracticeDay' } }
+        problems: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PracticeProblem' } }
+    PracticeProfile:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [observedAt, origin, method, sources, usable, passedProblems, submittedProblems]
+      properties:
+        observedAt: { type: string, format: date-time }
+        origin: { type: string, enum: [standard, leader] }
+        method: { type: string, enum: [single, unanimous, complementary, consensus] }
+        sources: { type: integer, minimum: 0 }
+        usable: { type: integer, minimum: 0 }
+        passedProblems: { type: integer, nullable: true, minimum: 0 }
+        submittedProblems: { type: integer, nullable: true, minimum: 0 }
+    PracticeStats:
+      type: object
+      additionalProperties: false
+      required: [submissions, problems, accepted, solved, firstSolved, activeDays, pending]
+      properties:
+        submissions: { type: integer, minimum: 0 }
+        problems: { type: integer, minimum: 0 }
+        accepted: { type: integer, minimum: 0 }
+        solved: { type: integer, minimum: 0 }
+        firstSolved: { type: integer, minimum: 0 }
+        activeDays: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+    PracticeDay:
+      type: object
+      additionalProperties: false
+      required: [date, submissions, solved, firstSolved, profilePassed, maxDifficulty]
+      properties:
+        date: { type: string, format: date }
+        submissions: { type: integer, minimum: 0 }
+        solved: { type: integer, minimum: 0 }
+        firstSolved: { type: integer, minimum: 0 }
+        profilePassed: { type: integer, nullable: true, minimum: 0 }
+        maxDifficulty: { type: integer, nullable: true, minimum: 0 }
+    PracticeProblem:
+      type: object
+      additionalProperties: false
+      required: [problemKey, problemName, attempts, accepted, firstACAt, lastAt, verdict, mode, firstSolved]
+      properties:
+        problemKey: { type: string }
+        problemName: { type: string }
+        attempts: { type: integer, minimum: 0 }
+        accepted: { type: integer, minimum: 0 }
+        firstACAt: { type: string, format: date-time, nullable: true }
+        lastAt: { type: string, format: date-time }
+        verdict: { type: string }
+        mode: { type: string, enum: [practice, contest, virtual, unofficial] }
+        firstSolved: { type: boolean }
     Platform:
       type: object
-      required: [code, name, bindAccount, syncSubmissions, discoverContests, syncStandings, collectorStandings, importKinds]
+      required: [code, name, bindAccount, syncSubmissions, syncPractice, collectorPractice, discoverContests, syncStandings, collectorStandings, importKinds]
       properties:
         code: { $ref: '#/components/schemas/PlatformCode' }
         name: { type: string, minLength: 1 }
         bindAccount: { type: boolean }
-        syncSubmissions: { type: boolean }
+        syncSubmissions: { type: boolean, description: 同步有编号和判题结果的逐条个人提交 }
+        syncPractice: { type: boolean, description: 仅同步平台展示的个人练习汇总，不推断提交明细 }
+        collectorPractice: { type: boolean, description: 支持使用经组长本人授权的会话核对练习汇总 }
         discoverContests: { type: boolean, description: 该平台支持自动发现比赛日程 }
         syncStandings: { type: boolean }
         collectorStandings: { type: boolean, description: 平台支持使用经组长本人授权的服务端会话采集赛时榜单 }
@@ -1598,6 +1904,7 @@ components:
         verified: { type: boolean }
         coveredFrom: { type: string, format: date-time, nullable: true }
         coveredUntil: { type: string, format: date-time, nullable: true }
+        profileAt: { type: string, format: date-time, nullable: true, description: 练习汇总的最后成功获取时间，独立于提交覆盖区间 }
     Job:
       type: object
       required: [status, attempts]
@@ -2062,10 +2369,14 @@ components:
         practicedOn: { type: string, format: date, description: 不晚于北京时间今天 }
         outcome: { type: string, enum: [solved, attempted] }
         note: { type: string, maxLength: 2000 }
+    TrainingLogTag:
+      type: string
+      pattern: '^"[a-f0-9]{64}"$'
     TrainingLog:
       type: object
-      required: [id, memberId, problemId, name, platform, externalKey, practicedOn, outcome, note, reviewed]
+      required: [id, memberId, problemId, name, platform, externalKey, practicedOn, outcome, note, reviewed, etag]
       properties:
+        etag: { $ref: '#/components/schemas/TrainingLogTag' }
         id: { $ref: '#/components/schemas/Id' }
         memberId: { $ref: '#/components/schemas/Id' }
         problemId: { $ref: '#/components/schemas/Id' }

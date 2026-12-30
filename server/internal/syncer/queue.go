@@ -22,8 +22,9 @@ func (s *Service) resolve(ctx context.Context, q queryer, kind string, id int64,
 	var src source
 	if kind == accountJob {
 		sql := `SELECT a.platform,a.external_key,a.member_id,a.verified_at IS NOT NULL,
-                     coalesce(a.sync_cursor->>'checkpoint',''),a.covered_until
+                     coalesce(a.sync_cursor->>'checkpoint',''),coalesce(p.observed_at,a.covered_until)
               FROM oj_account a JOIN member m ON m.id=a.member_id
+              LEFT JOIN account_practice p ON p.account_id=a.id
               WHERE a.id=$1 AND a.disabled_at IS NULL AND m.archived_at IS NULL`
 		if lock {
 			sql += " FOR UPDATE OF a FOR SHARE OF m"
@@ -120,13 +121,14 @@ func (s *Service) schedule(ctx context.Context, code string, interval time.Durat
 		return nil
 	}
 	rows, err := s.db.Query(ctx, `SELECT a.id FROM oj_account a JOIN member m ON m.id=a.member_id
+        LEFT JOIN account_practice p ON p.account_id=a.id
         WHERE a.platform=$1 AND a.verified_at IS NOT NULL AND a.disabled_at IS NULL AND m.archived_at IS NULL
-          AND (a.covered_until IS NULL OR a.covered_until < $2)
+          AND (coalesce(p.observed_at,a.covered_until) IS NULL OR coalesce(p.observed_at,a.covered_until) < $2)
           AND NOT EXISTS (
               SELECT FROM job j WHERE j.kind='sync_account' AND j.payload->>'targetId'=a.id::text
                 AND (j.status IN ('queued','running') OR (j.status='failed' AND j.run_after >= $2))
           )
-        ORDER BY a.covered_until NULLS FIRST,a.id`, code, time.Now().Add(-interval))
+        ORDER BY coalesce(p.observed_at,a.covered_until) NULLS FIRST,a.id`, code, time.Now().Add(-interval))
 	if err != nil {
 		return err
 	}

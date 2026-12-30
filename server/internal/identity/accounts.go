@@ -20,6 +20,7 @@ type account struct {
 	Verified     bool       `json:"verified"`
 	CoveredFrom  *time.Time `json:"coveredFrom"`
 	CoveredUntil *time.Time `json:"coveredUntil"`
+	ProfileAt    *time.Time `json:"profileAt"`
 }
 
 func (s *service) accounts(w http.ResponseWriter, r *http.Request) {
@@ -28,8 +29,9 @@ func (s *service) accounts(w http.ResponseWriter, r *http.Request) {
 		failure(w, r, errForbidden)
 		return
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT a.id,a.member_id,a.platform,a.external_key,a.verified_at IS NOT NULL,a.covered_from,a.covered_until
+	rows, err := s.pool.Query(r.Context(), `SELECT a.id,a.member_id,a.platform,a.external_key,a.verified_at IS NOT NULL,a.covered_from,a.covered_until,p.observed_at
         FROM oj_account a JOIN member m ON m.id=a.member_id
+        LEFT JOIN account_practice p ON p.account_id=a.id
         WHERE a.disabled_at IS NULL AND m.archived_at IS NULL AND ($1 OR a.member_id=$2) ORDER BY a.verified_at IS NOT NULL,a.id DESC`, actor.Role == "coach", actor.ID)
 	if err != nil {
 		failure(w, r, err)

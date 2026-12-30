@@ -170,7 +170,7 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
       <div class="steps">
         <div><strong>01　登记队员</strong><p class="hint">分配队内编号和初始密码。首次登录时请队员更改密码。</p></div>
         <div><strong>02　核验平台账号</strong><p class="hint">按队内编号核对队员与平台身份，避免成绩错绑。</p></div>
-        <div><RouterLink to="/contests" class="green"><strong>03　浏览训练赛程 →</strong></RouterLink><p class="hint">牛客和 Codeforces 赛事自动同步。按需设置应到名单，赛后核对成绩。</p></div>
+        <div><RouterLink to="/contests" class="green"><strong>03　浏览训练赛程 →</strong></RouterLink><p class="hint">启用后自动同步牛客、洛谷和 Codeforces 赛程。按需设置应到名单，赛后核对成绩。</p></div>
       </div>
     </section>
     <Feedback v-if="current.loading.value || current.error.value" :loading="current.loading.value" :error="current.error.value" @retry="current.reload" />
@@ -230,6 +230,7 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
       <p v-if="metric.delta != null" class="hint">上期 {{ rangeText(previous) }}，{{ Number(metric.val) - metric.delta }} {{ metric.unit }}。</p>
       <p v-else-if="!canCompare" class="hint">记录覆盖范围不足或缺少上期数据，暂停显示变化值。</p>
       <RouterLink :to="metric.to" class="text-button">查看明细 <ArrowRight /></RouterLink>
+      <RouterLink v-if="selectedMetric === 0" to="/accounts" class="text-button">按平台账号核对提交 <ArrowRight /></RouterLink>
     </div>
   </Dialog>
 </template>

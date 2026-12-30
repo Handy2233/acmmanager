@@ -15,6 +15,8 @@ import (
 // of this value or of the scheduler's durable job parameters.
 type Round struct {
 	Board     platform.Standings // standard path for public or deployment access
+	practice  bool
+	profile   *platform.PracticeSnapshot
 	started   time.Time
 	code, key string
 	roster    map[string]int64
@@ -36,6 +38,7 @@ type sample struct {
 	grant
 	modified time.Time
 	board    platform.Standings
+	profile  *platform.PracticeSnapshot
 	state    string
 	retry    bool
 }
@@ -110,8 +113,8 @@ func roster(ctx context.Context, tx pgx.Tx, code string, lock bool) (map[string]
 	return out, rows.Err()
 }
 
-func (s *Service) snapshot(ctx context.Context, code, key string) (Round, error) {
-	round := Round{code: code, key: key}
+func (s *Service) snapshot(ctx context.Context, code, key string, practice bool) (Round, error) {
+	round := Round{code: code, key: key, practice: practice}
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&round.started); err != nil {
 			return err
@@ -130,7 +133,9 @@ func (s *Service) snapshot(ctx context.Context, code, key string) (Round, error)
 		for _, g := range grants {
 			round.samples = append(round.samples, sample{grant: g})
 		}
-		round.roster, err = roster(ctx, tx, code, false)
+		if !practice {
+			round.roster, err = roster(ctx, tx, code, false)
+		}
 		return err
 	})
 	return round, err
@@ -141,21 +146,39 @@ const parallelSources = 4
 // Fetch all enabled identities for one contest, sharing the same rate-limited
 // adapter. Do not duplicate anonymous requests for a public-only platform.
 func (s *Service) Fetch(ctx context.Context, code, key string) (Round, error) {
+	return s.fetch(ctx, code, key, false)
+}
+
+func (s *Service) FetchPractice(ctx context.Context, code, key string) (Round, error) {
+	return s.fetch(ctx, code, key, true)
+}
+
+// Share grant selection, timeouts, the worker bound and file rotation checks
+// across both consumers. Only the adapter call and the resulting facts vary.
+func (s *Service) fetch(ctx context.Context, code, key string, practice bool) (Round, error) {
 	direct := func(started time.Time) (Round, error) {
+		r := Round{code: code, key: key, started: started, practice: practice}
+		if practice {
+			p, err := s.registry.Practice(ctx, code, key, nil)
+			r.profile = &p
+			return r, err
+		}
 		b, err := s.registry.Standings(ctx, code, key)
-		return Round{Board: b, started: started, code: code, key: key}, err
+		r.Board = b
+		return r, err
 	}
-	if !s.supports(code) {
+	delegated := s.registry.CanDelegate(code, practice)
+	if !practice && !delegated {
 		return direct(time.Time{})
 	}
-	if !collectorfile.Configured(s.dir) {
+	if !delegated || !collectorfile.Configured(s.dir) {
 		var started time.Time
 		if err := s.db.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&started); err != nil {
 			return Round{}, err
 		}
 		return direct(started)
 	}
-	r, err := s.snapshot(ctx, code, key)
+	r, err := s.snapshot(ctx, code, key, practice)
 	if err != nil {
 		return Round{}, err
 	}
@@ -242,7 +265,18 @@ func (s *Service) fetchSource(ctx context.Context, r *Round, src *sample) {
 		return
 	}
 	access := platform.Access{ExternalKey: src.uid, Session: data, Check: check}
-	board, err := s.registry.StandingsAs(ctx, r.code, r.key, access)
+	var board platform.Standings
+	if r.practice {
+		var profile platform.PracticeSnapshot
+		profile, err = s.registry.Practice(ctx, r.code, r.key, &access)
+		if err == nil {
+			src.profile = &profile
+			src.state = "ok"
+			return
+		}
+	} else {
+		board, err = s.registry.StandingsAs(ctx, r.code, r.key, access)
+	}
 	if err != nil || !board.Final {
 		src.state = "error"
 		src.retry = errors.Is(err, context.DeadlineExceeded)
