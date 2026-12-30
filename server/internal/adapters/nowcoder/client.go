@@ -146,9 +146,17 @@ func (c *Client) event(ctx context.Context, id string, auth session) (eventInfo,
 func (c *Client) page(ctx context.Context, id string, n int, auth session) (ranking, error) {
 	// ALL includes both official and starred contestants. The contest-time flag
 	// excludes later practice, which can otherwise look like participation.
-	args := url.Values{"id": {id}, "rankScope": {"ALL"}, "onlyContestRank": {"true"}, "page": {strconv.Itoa(n)}, "limit": {strconv.Itoa(pageSize)}}
-	if c.school != "" && len(auth.cookies) > 0 {
+	args := url.Values{"id": {id}, "rankScope": {"ALL"}, "onlyContestRank": {"true"}}
+	if c.school != "" {
+		// Use the site's school search. A positive limit can restrict the
+		// population before the search, hiding schools outside the first page.
 		args.Set("searchUserName", c.school)
+		args.Set("limit", "0")
+	} else {
+		args.Set("limit", strconv.Itoa(pageSize))
+	}
+	if n > 1 || c.school == "" {
+		args.Set("page", strconv.Itoa(n))
 	}
 	data, err := c.request(ctx, "/acm-heavy/acm/contest/real-time-rank-data?"+args.Encode(), 8<<20, auth)
 	if err != nil {
