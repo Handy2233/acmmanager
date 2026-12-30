@@ -3,8 +3,8 @@ info:
   title: ACM 校队训练系统
   version: 1.2.0
   description: |
-    所有业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
-    部署时可通过 `ACM_COOKIE_NAME` 调整。除登录外，所有写请求还需附上
+    除独立设备的配对与上报外，业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
+    部署时可通过 `ACM_COOKIE_NAME` 调整。除登录、设备配对和上报外，所有写请求还需附上
     `X-CSRF-Token`，其值来自登录或查询会话的 `csrfToken`。首次登录或重置密码后，
     `mustChangePassword=true` 的用户只能查询会话、改密和退出。改密后需要重新登录。
 
@@ -433,6 +433,105 @@ paths:
       security: [{ session: [], csrf: [] }]
       responses:
         '204': { description: 已停用，保留历史证据 }
+        default: { $ref: '#/components/responses/Failure' }
+  /accounts/{accountId}/luogu-device:
+    get:
+      operationId: getLuoguDevice
+      tags: [平台与同步]
+      summary: 本人或教练查看设备状态和最近上报，按记录编号倒序
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: before, in: query, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: 设备状态和独立于已确认提交的观察记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceView' }
+        default: { $ref: '#/components/responses/Failure' }
+    post:
+      operationId: issueLuoguPairing
+      tags: [平台与同步]
+      summary: 本人生成十分钟有效的一次性配对码，原设备同时失效
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '200':
+          description: 只在本次响应中提供配对码
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expiresAt]
+                properties:
+                  code: { type: string, minLength: 43, maxLength: 43 }
+                  expiresAt: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: revokeLuoguDevice
+      tags: [平台与同步]
+      summary: 本人撤销配对，停止接收设备记录
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '204': { description: 设备及待使用的配对码已失效 }
+        default: { $ref: '#/components/responses/Failure' }
+  /passive/luogu/pair:
+    post:
+      operationId: pairLuoguDevice
+      tags: [平台与同步]
+      summary: 使用一次性配对码换取仅上报令牌
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string, minLength: 43, maxLength: 43 }
+      responses:
+        '200':
+          description: 只返回一次令牌，浏览器不得传递给网页
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [uid, token, expiresAt]
+                properties:
+                  uid: { type: string }
+                  token: { type: string, minLength: 43, maxLength: 43 }
+                  expiresAt: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Failure' }
+  /passive/luogu/events:
+    post:
+      operationId: reportLuoguEvent
+      tags: [平台与同步]
+      summary: 只接收已配对队员本人的单次提交或判题状态
+      security: [{ device: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [uid, submissionId, problemKey, submittedAt, mode, verdict]
+              properties:
+                uid: { type: string }
+                submissionId: { $ref: '#/components/schemas/Id' }
+                problemKey: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,99}$' }
+                submittedAt: { type: integer, format: int64, description: 平台提交的 Unix 秒数 }
+                mode: { type: string, enum: [practice, contest, virtual, unofficial] }
+                verdict: { $ref: '#/components/schemas/DeviceVerdict' }
+                score: { type: number, nullable: true, minimum: 0, maximum: 1000000000 }
+      responses:
+        '204': { description: 已接收或幂等重放 }
         default: { $ref: '#/components/responses/Failure' }
   /accounts/{accountId}/practice:
     get:
@@ -1425,6 +1524,7 @@ paths:
 
 components:
   securitySchemes:
+    device: { type: http, scheme: bearer, description: 仅允许向本人已核验的洛谷绑定上报 }
     session:
       type: apiKey
       in: cookie
@@ -1636,6 +1736,34 @@ components:
     ImportKind:
       type: string
       enum: [results, cells, tasks]
+    DeviceVerdict:
+      type: string
+      enum: [PENDING, AC, WA, TLE, MLE, RE, CE, OLE, PE, PARTIAL, UKE, UNACCEPTED, INVALID]
+    DeviceView:
+      type: object
+      additionalProperties: false
+      required: [state, expiresAt, lastUploadAt, items, more]
+      properties:
+        state: { type: string, enum: ['off', pending, paired, expired] }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        lastUploadAt: { type: string, format: date-time, nullable: true }
+        more: { type: boolean }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, submissionId, problemKey, submittedAt, mode, verdict, score, reviewed]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              submissionId: { $ref: '#/components/schemas/Id' }
+              problemKey: { type: string }
+              submittedAt: { type: string, format: date-time }
+              mode: { type: string, enum: [practice, contest, virtual, unofficial] }
+              verdict: { $ref: '#/components/schemas/DeviceVerdict' }
+              score: { type: number, nullable: true }
+              reviewed: { type: boolean, description: 同一账号和提交号已存在正式记录 }
     PracticeUpload:
       type: object
       additionalProperties: false

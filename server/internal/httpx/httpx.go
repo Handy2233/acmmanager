@@ -142,7 +142,7 @@ func DecodeLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) b
 	}
 	var size *http.MaxBytesError
 	if errors.As(err, &size) {
-		Error(w, r, 413, "TOO_LARGE", "请求体超过 "+strconv.FormatInt(limit>>20, 10)+" MiB")
+		Error(w, r, 413, "TOO_LARGE", "请求体超过允许的大小")
 	} else {
 		Error(w, r, 400, "INVALID_JSON", "请求内容或字段格式不正确")
 	}
