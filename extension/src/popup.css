@@ -4,7 +4,11 @@ header{background:white;border-bottom:1px solid #d8e2ea}
 .logo{background:#007d67;color:white;border-radius:9px;padding:2px 8px;font-weight:800}
 #state{margin-left:auto;color:#007d67;background:#e2f5ee;border-radius:6px;font-size:12px;padding:3px 9px}
 h1,h2{margin:0;font-size:19px}h2{font-size:14px}label{font-weight:600}
-p{color:#456072;margin:10px 0;font-size:13px}#host{word-break:break-all;margin:0 0 16px}
+p{color:#456072;margin:10px 0;font-size:13px}
+.server{display:flex;align-items:center;gap:8px;margin:3px 0 16px}
+#host{min-width:0;overflow-wrap:anywhere;margin:0;flex:1}
+#settings{font-size:12px;flex:none;width:auto;padding:4px 9px;margin:0}
+#permission{color:#b66624}
 input[type=password],button,.counts{border:1px solid #c4d5df;border-radius:9px;padding:10px 12px;width:100%;font:inherit;background:white;color:inherit;margin:6px 0}
 input:focus-visible,button:focus-visible{outline:3px solid #3daf9d}
 .consent{font-size:13px;font-weight:500;margin-top:15px}.consent input{margin:0;accent-color:#007d67}

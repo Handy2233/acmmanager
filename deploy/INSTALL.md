@@ -8,7 +8,7 @@ AMD64 主机使用下列文件名。ARM64 主机请使用对应架构的文件�
 
 ```bash
 set -euo pipefail
-release=acm-manager-1.3.0-linux-amd64
+release=acm-manager-1.3.3-linux-amd64
 sha256sum -c "$release.tar.gz.sha256"
 sudo install -d -m 0755 /opt/acm-manager
 sudo test ! -e "/opt/acm-manager/$release"
@@ -101,7 +101,7 @@ location / {
 3. 在「训练评估 → 竞赛表现」核对牛客与 Codeforces 的累计积分和加权均分。单场权重为 1.0、1.5、2.0 或 2.5。计分赛优先按可信满分计算，否则使用已核验题单的赛内通过率。考勤、任务与同场选拔独立复核。
 4. 教练在「训练档案 → 团队周报」选择上周、队员与报告种类。确认后仅发布可发布的记录，保留旧版本。处理暂缓项后可再次预览。不要用未核实的资料进行正式考核。
 
-`ACM_CONTEST_INTERVAL` 与 `ACM_SYNC_INTERVAL` 分别控制自动赛程和账号同步（CF 提交、洛谷练习汇总），默认均为 `30m`，设为 `0s` 则只保留手动操作。可选的 `ACM_NOWCODER_SCHOOL` 使用完整校名。匿名榜单可能被截断，缺席不能据此推断。若有授权专用账号，在管理员管理的只读文件中保存单行会话，由 `ACM_NOWCODER_SESSION_FILE` 指向其绝对路径。不要写入仓库、日志或发行包。
+`ACM_CONTEST_INTERVAL` 与 `ACM_SYNC_INTERVAL` 分别控制自动赛程和账号同步（CF 提交、洛谷练习汇总），默认均为 `30m`，设为 `0s` 则只保留手动操作。可选的 `ACM_NOWCODER_SCHOOL` 使用完整校名。匿名榜单可能被截断，缺席不能据此推断。若有授权专用账号，在管理员管理的只读文件中保存单行会话，由 `ACM_NOWCODER_SESSION_FILE` 指向其绝对路径。该专用账号读取比赛详情和榜单时采用 Android Chrome 159 手机浏览器的标准 User-Agent，登录状态仍由平台校验。不要写入仓库、日志或发行包。
 
 ### 组长授权采集
 
@@ -122,11 +122,11 @@ Codeforces 日程、榜单和提交使用公开接口，不需要组长会话。
 
 ### 可选的本人记录插件
 
-独立的浏览器安装包不包含在服务端压缩包中。仅在平台允许且本人自愿时启用，参阅[洛谷站务公告](https://www.luogu.com.cn/discuss/1368593)。构建机从源码根目录执行 `make -C extension package TEAM_ORIGIN=https://acm.example.edu`，使用实际的 HTTPS 源站地址。默认包只适合校队服务与浏览器位于同一台电脑的场景。
+独立的浏览器安装包不包含在服务端压缩包中。仅在平台允许且本人自愿时启用，参阅[洛谷站务公告](https://www.luogu.com.cn/discuss/1368593)。从源码根目录执行 `make -C extension package` 构建通用插件。队员可在「服务器设置」中保存校队 HTTPS 源站。插件 1.1.1 起也允许可信局域网中的私有 IPv4 HTTP 地址。HTTP 传输没有加密，切勿将该入口暴露到公网。更换地址后需在新工作台首次配对，无需重新打包。
 
 队员先由教练核验本人洛谷绑定，再在「平台账号 → 记录插件」生成一次性配对码。生成新码、撤销配对、改密、重置、归档和解绑均使旧设备授权失效。解绑清理该绑定的设备观察记录，已确认的训练事实保留。设备仅能上报，不能查询队内数据。教练在「平台账号 → 设备上报」核对后再确认，原始观察不直接计分。
 
-反向代理须允许 `POST /api/v1/passive/luogu/pair` 和 `POST /api/v1/passive/luogu/events`，后者原样传递 Authorization 头。严禁记录请求或响应正文、配对码及令牌。不需要对外开放通配跨域访问。恢复旧库时避免恢复旧设备授权，可在停服期间清空 `luogu_device` 后让本人重新配对，不影响已确认的成绩。
+插件的连接测试使用 `GET /healthz`。反向代理须允许 `POST /api/v1/passive/luogu/pair` 和 `POST /api/v1/passive/luogu/events`，后者原样传递 Authorization 头。严禁记录请求或响应正文、配对码及令牌。不需要对外开放通配跨域访问。恢复旧库时避免恢复旧设备授权，可在停服期间清空 `luogu_device` 后让本人重新配对，不影响已确认的成绩。
 
 ## 6. 恢复访问
 

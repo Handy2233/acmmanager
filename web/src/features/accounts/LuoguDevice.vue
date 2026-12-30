@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref } from 'vue'
-import { Copy, RefreshCw, ShieldCheck } from '@lucide/vue'
+import { computed, nextTick, onScopeDispose, ref } from 'vue'
+import { Copy, Eye, EyeOff, RefreshCw, ShieldCheck } from '@lucide/vue'
 import { get, isCoach, postEmpty, remove } from '../../api/client'
 import type { Account } from '../../api/types'
 import Dialog from '../../components/Dialog.vue'
@@ -36,13 +36,31 @@ const {data,error,loading,reload} = useResource(signal =>
   get<Status>(url+(before.value?'?before='+before.value:''),signal),[before])
 const {busy,error:saveError,run} = useAction()
 const code = ref('')
+const codeInput = ref<HTMLInputElement>()
+const revealed = ref(false)
+const canCopy = typeof navigator.clipboard?.writeText === 'function'
 const copied = ref(false)
 const consent = ref(false)
 const revoking = ref(false)
 const eligible = computed(()=> (data.value?.items ?? []).filter(item =>
   !item.reviewed && !['PENDING','INVALID','UNACCEPTED','UKE'].includes(item.verdict)))
 let timer = 0
+let hideTimer = 0
+function hideCode() {
+  clearTimeout(hideTimer)
+  revealed.value=false
+}
+async function toggleCode() {
+  if (revealed.value || !code.value) return hideCode()
+  revealed.value=true
+  hideTimer=window.setTimeout(hideCode,15000)
+  await nextTick()
+  if (!revealed.value) return
+  codeInput.value?.focus()
+  codeInput.value?.select()
+}
 function clear() {
+  hideCode()
   clearTimeout(timer)
   code.value=''
   copied.value=false
@@ -50,13 +68,22 @@ function clear() {
 }
 function copyCode() {
   void run(async()=>{
-    if (!navigator.clipboard) throw new Error('请选中配对码并手动复制。')
-    await navigator.clipboard.writeText(code.value)
+    hideCode()
+    copied.value=false
+    try { await navigator.clipboard.writeText(code.value) }
+    catch { throw new Error('浏览器未允许复制。请点击「显示并选中」后手动复制。') }
     copied.value=true
   })
 }
-onScopeDispose(clear)
+window.addEventListener('blur',hideCode)
+document.addEventListener('visibilitychange',hideCode)
+onScopeDispose(()=>{
+  window.removeEventListener('blur',hideCode)
+  document.removeEventListener('visibilitychange',hideCode)
+  clear()
+})
 async function refresh() {
+  hideCode()
   await reload()
   if(data.value?.state!=='pending') clear()
 }
@@ -101,9 +128,13 @@ function review() {
         <div class="box flow" v-if="code">
           <label for="deviceCode"><strong>一次性配对码</strong></label>
           <div class="row">
-            <input id="deviceCode" aria-label="一次性配对码" type="password" autocomplete="off" readonly :value="code" @focus="($event.target as HTMLInputElement).select()">
-            <button class="button" @click="copyCode"><Copy />{{copied?'已复制':'复制配对码'}}</button>
+            <input ref="codeInput" id="deviceCode" aria-label="一次性配对码" :type="revealed?'text':'password'" autocomplete="off" spellcheck="false" readonly :value="code">
+            <button class="button" @click="toggleCode">
+              <EyeOff v-if="revealed" /><Eye v-else />{{revealed?'隐藏配对码':'显示并选中'}}
+            </button>
+            <button v-if="canCopy" class="button" @click="copyCode"><Copy />{{copied?'已复制':'复制配对码'}}</button>
           </div>
+          <p class="mini">点击「显示并选中」后可手动复制。15 秒后或切换窗口时自动隐藏。</p>
           <p class="mini">打开独立插件，确认目标服务器是 {{ origin }} 后粘贴。请勿分享。关闭后无法再次查看。</p>
         </div>
         <div v-else-if="!revoking" class="box flow">
@@ -155,6 +186,6 @@ function review() {
 <style scoped>
 .box { padding: 15px; background: var(--soft); border-radius: 12px; font-size: 13px }
 .box a { color: var(--green); text-decoration: underline; padding: 0 3px }
-.box input[type=password] { flex: 1; min-width: 120px }
+#deviceCode { flex: 1; min-width: 120px }
 td { overflow-wrap: anywhere }
 </style>
