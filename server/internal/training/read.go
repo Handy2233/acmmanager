@@ -39,7 +39,12 @@ type trainingLog struct {
 	Outcome     string `json:"outcome"`
 	Note        string `json:"note"`
 	Reviewed    bool   `json:"reviewed"`
+	ETag        string `json:"etag"`
 }
+
+// Include the row identity and all editable evidence. Use the same expression
+// in the list and in the locked review so another log's tag cannot be reused.
+const logTagSQL = `'"' || encode(sha256(convert_to(to_jsonb(l)::text, 'UTF8')), 'hex') || '"'`
 
 func list[T any](s service, w http.ResponseWriter, r *http.Request, sql string) {
 	actor := httpx.Actor(r)
@@ -96,7 +101,7 @@ func (s service) logs(w http.ResponseWriter, r *http.Request) {
 	list[trainingLog](s, w, r, `SELECT l.id::text,l.member_id::text,l.problem_id::text,
         coalesce(nullif(l.claimed_name,''),p.name),coalesce(l.platform,ref.platform,''),
         coalesce(l.problem_key,ref.external_key,''),to_char(l.practiced_on,'YYYY-MM-DD'),
-        l.outcome,l.note,l.reviewed_by IS NOT NULL
+        l.outcome,l.note,l.reviewed_by IS NOT NULL,`+logTagSQL+`
     FROM training_log l JOIN problem p ON p.id=l.problem_id
     LEFT JOIN LATERAL (
         SELECT platform,external_key FROM problem_ref WHERE problem_id=l.problem_id
