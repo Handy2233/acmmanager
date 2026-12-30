@@ -55,6 +55,8 @@ func failure(w http.ResponseWriter, r *http.Request, err error) {
 	var stale conflict
 	var pg *pgconn.PgError
 	switch {
+	case errors.Is(err, errStaleLog):
+		httpx.Error(w, r, http.StatusPreconditionFailed, "STALE_PREVIEW", "小结已变更或缺少版本，请刷新后重新核对")
 	case errors.As(err, &invalid):
 		httpx.Error(w, r, 422, "INVALID_INPUT", string(invalid))
 	case errors.As(err, &stale):
