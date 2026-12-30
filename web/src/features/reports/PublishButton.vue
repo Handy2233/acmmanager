@@ -36,6 +36,7 @@ function publish() {
     <form class="flow" @submit.prevent="publish">
       <p v-if="target.purpose === 'selection'" class="hint">选拔批次 #{{ target.selectionId }} · 仅教练可见</p>
       <p v-else class="hint">{{ rangeText(target) }} · 本人和教练可见</p>
+      <p v-if="target.purpose === 'growth'" class="hint">个人成长报告同时保存本期竞赛表现、难度权重和逐场明细。</p>
       <p class="notice">发布时按最新数据计算并保留当时的结果。重复发布会生成新版本，原报告将继续保留。</p>
       <label class="field"><span>发布备注（修订时必填）</span>
         <textarea v-model="note" rows="4" maxlength="1000" placeholder="说明发布依据或本次修订原因"></textarea>

@@ -8,16 +8,19 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"acmmanager/server/internal/performance"
 )
 
 type teamMember struct {
-	HasPracticeData bool   `json:"hasPracticeData"`
-	MemberID        string `json:"memberId"`
-	FirstSolves     int    `json:"firstSolves"`
-	ActiveDays      int    `json:"activeDays"`
-	Contests        int    `json:"contests"`
-	Attendance      Rate   `json:"attendance"`
-	Tasks           Rate   `json:"tasks"`
+	Performance     performance.Summary `json:"performance"`
+	HasPracticeData bool                `json:"hasPracticeData"`
+	MemberID        string              `json:"memberId"`
+	FirstSolves     int                 `json:"firstSolves"`
+	ActiveDays      int                 `json:"activeDays"`
+	Contests        int                 `json:"contests"`
+	Attendance      Rate                `json:"attendance"`
+	Tasks           Rate                `json:"tasks"`
 }
 type teamOverview struct {
 	Meta          Meta         `json:"meta"`
@@ -85,6 +88,14 @@ func overview(ctx context.Context, tx pgx.Tx, _ int64, from, until, asOf time.Ti
 	}
 	out.Meta = metadata(from, until, asOf)
 	out.practiceCoverage(evidence)
+	reports, err := performance.Read(ctx, tx, 0, from, until, asOf)
+	if err != nil {
+		return teamOverview{}, err
+	}
+	for i := range out.Members {
+		m := &out.Members[i]
+		m.Performance = reports[m.MemberID].Summary
+	}
 	return out, nil
 }
 

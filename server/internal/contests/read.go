@@ -3,32 +3,47 @@ package contests
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"acmmanager/server/internal/httpx"
+	"acmmanager/server/internal/performance"
 )
 
 type contest struct {
-	ID                  string    `json:"id"`
-	EventKey            string    `json:"eventKey"`
-	Title               string    `json:"title"`
-	Platform            string    `json:"platform"`
-	ExternalKey         string    `json:"externalKey"`
-	Format              string    `json:"format"`
-	Kind                string    `json:"kind"`
-	Ruleset             string    `json:"ruleset"`
-	StartsAt            time.Time `json:"startsAt"`
-	EndsAt              time.Time `json:"endsAt"`
-	Phase               string    `json:"phase"`
-	ProblemListVerified bool      `json:"problemListVerified"`
-	Expected            int       `json:"expected"`
-	Present             int       `json:"present"`
-	Pending             int       `json:"pending"`
-	ResultCount         int       `json:"resultCount"`
-	MyAttendance        *string   `json:"myAttendance"`
-	MyResult            *result   `json:"myResult" db:"-"`
+	ID                  string            `json:"id"`
+	EventKey            string            `json:"eventKey"`
+	Title               string            `json:"title"`
+	Platform            string            `json:"platform"`
+	ExternalKey         string            `json:"externalKey"`
+	Format              string            `json:"format"`
+	Kind                string            `json:"kind"`
+	Ruleset             string            `json:"ruleset"`
+	StartsAt            time.Time         `json:"startsAt"`
+	EndsAt              time.Time         `json:"endsAt"`
+	Phase               string            `json:"phase"`
+	ProblemListVerified bool              `json:"problemListVerified"`
+	Expected            int               `json:"expected"`
+	Present             int               `json:"present"`
+	Pending             int               `json:"pending"`
+	ResultCount         int               `json:"resultCount"`
+	MyAttendance        *string           `json:"myAttendance"`
+	Discovered          bool              `json:"discovered"`
+	Series              string            `json:"series"`
+	Collection          *collection       `json:"collection,omitempty"`
+	Scoring             *performance.Rule `json:"scoring,omitempty" db:"-"`
+	MyResult            *result           `json:"myResult" db:"-"`
+}
+
+type collection struct {
+	AttemptedAt *time.Time `json:"attemptedAt"`
+	FetchedAt   *time.Time `json:"fetchedAt"`
+	Matched     int        `json:"matched"`
+	Limited     bool       `json:"limited"`
+	Notice      string     `json:"notice"`
+	Error       string     `json:"error"`
 }
 
 type result struct {
@@ -84,8 +99,14 @@ func rowsOf[T any](ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]T
 const contestsSQL = `
     SELECT c.id::text,c.event_key,c.title,c.platform,coalesce(c.external_key,''),
            c.format,c.kind,c.ruleset,c.starts_at,c.ends_at,c.phase,c.problem_list_verified,
-           a.expected,a.present,a.pending,r.total,a.personal
+           a.expected,a.present,a.pending,r.total,a.personal,
+           ca.contest_id IS NOT NULL,coalesce(ca.series,''),
+           CASE WHEN $1::bigint=0 AND ca.contest_id IS NOT NULL THEN jsonb_build_object(
+               'attemptedAt',ca.attempted_at,'fetchedAt',ca.fetched_at,'matched',ca.matched,
+               'limited',ca.limited,'notice',ca.notice,'error',ca.last_error
+           ) END
     FROM contest c
+    LEFT JOIN contest_automation ca ON ca.contest_id=c.id
     CROSS JOIN LATERAL (
         SELECT count(*) FILTER (WHERE status<>'excused') AS expected,
                count(*) FILTER (WHERE status='present') AS present,
@@ -98,7 +119,7 @@ const contestsSQL = `
         FROM result WHERE contest_id=c.id AND ($1::bigint=0 OR c.phase='final')
     ) r
     WHERE c.format='solo' AND ($2::bigint=0 OR c.id=$2)
-      AND ($1::bigint=0 OR a.personal IS NOT NULL OR r.participant)
+      AND ($1::bigint=0 OR ca.contest_id IS NOT NULL OR a.personal IS NOT NULL OR r.participant)
     ORDER BY c.starts_at DESC,c.id DESC`
 
 // Calculate the local rank across participants before restricting the result
@@ -174,6 +195,19 @@ func (s *service) get(w http.ResponseWriter, r *http.Request, id int64) {
 		}
 		if id != 0 && len(list) == 0 {
 			return missing()
+		}
+		ids := make([]int64, len(list))
+		for i, c := range list {
+			ids[i], _ = strconv.ParseInt(c.ID, 10, 64)
+		}
+		rules, err := performance.Rules(ctx, tx, ids, viewer == 0)
+		if err != nil {
+			return err
+		}
+		for i, k := range ids {
+			if rule, ok := rules[k]; ok {
+				list[i].Scoring = &rule
+			}
 		}
 		if id == 0 && viewer == 0 {
 			response = list

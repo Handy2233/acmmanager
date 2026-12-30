@@ -72,13 +72,13 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
-	in.ExternalKey = strings.TrimSpace(in.ExternalKey)
+	in.ExternalKey = externalContestKey(in.Platform, in.ExternalKey)
 	if in.Title == "" || !validText(in.Title, 160) || !validText(in.ExternalKey, 100) {
 		failure(w, r, invalid("请输入有效的比赛名称和外部比赛编号"))
 		return
 	}
 	if !slices.Contains([]string{"official", "training", "virtual"}, in.Kind) ||
-		!slices.Contains([]string{"icpc", "cf", "oi", "ioi", "other"}, in.Ruleset) {
+		!validRuleset(in.Ruleset) {
 		failure(w, r, invalid("比赛类型或赛制无效"))
 		return
 	}
@@ -112,6 +112,9 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var id int64
 	err = s.write(ctx, func(tx pgx.Tx) error {
+		if err := checkManualSource(ctx, tx, in); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO contest
             (event_key,platform,external_key,title,format,kind,ruleset,starts_at,ends_at,phase)
             VALUES ($1,$2,NULLIF($3,''),$4,'solo',$5,$6,$7,$8,

@@ -86,16 +86,23 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool) (platfo
 	}
 	byID := make(map[int64]string)
 	labels := make(map[string]bool)
+	var fullScore float64
+	knownMaximum := board.Ruleset == "ioi" || board.Ruleset == "oi"
 	for _, p := range first.ProblemData {
 		label := strings.ToUpper(strings.TrimSpace(p.Name))
 		if p.ProblemID <= 0 || !labelPattern.MatchString(label) || labels[label] || byID[p.ProblemID] != "" {
 			return empty, invalid
 		}
 		labels[label] = true
+		knownMaximum = knownMaximum && p.Score > 0
+		fullScore += p.Score
 		byID[p.ProblemID] = label
 		// A contest problem's internal ID is scoped to the contest. Do not
 		// alias it with an unrelated public problem bank ID.
 		board.Problems = append(board.Problems, platform.ContestProblem{Label: label, Name: event.Name + " " + label, ExternalKey: id + "/" + label})
+	}
+	if knownMaximum && fullScore > 0 && fullScore <= 1e9 {
+		board.FullScore = score(&fullScore)
 	}
 	board.Final = true
 	board.Notice = "按赛时总榜统一计入正式与打星选手，排除赛后练习。"

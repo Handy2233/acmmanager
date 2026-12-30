@@ -40,7 +40,7 @@ function exportRows() {
   const rows = visible.value.map(({id,result:r,attendance}) => {
     const cells = new Map(r?.cells.map(cell => [cell.label,cell]))
     return [contest.title,contest.platform,contest.externalKey,timestamp(contest.startsAt),displayPhase(contest),
-      codes.get(id) ?? '队员 #' + id,attendance ? statuses[attendance] : '待核',r ? '有成绩' : '缺成绩',
+      codes.get(id) ?? '队员 #' + id,attendance ? statuses[attendance] : '不计考勤',r ? '有成绩' : '缺成绩',
       r?.teamRank,r?.rank,r?.solved,r?.score,r?.penaltyMinutes,
       ...problems.flatMap(p => {
         const cell = cells.get(p.label)
@@ -74,7 +74,7 @@ function exportRows() {
           <tr v-for="r in visible" :key="r.id">
             <td class="position" data-title="队内排名"><strong>{{ r.result?.teamRank ?? '—' }}</strong></td>
             <td><div class="wrap"><strong>{{ r.name }}</strong><p v-if="r.result" class="mini">{{ r.result.entryKey }}</p></div></td>
-            <td data-title="出勤"><span class="tag" :class="{ok:r.attendance==='present',warn:r.attendance==='unknown'}">{{ r.attendance ? statuses[r.attendance] : '未排期' }}</span></td>
+            <td data-title="出勤"><span class="tag" :class="{ok:r.attendance==='present',warn:r.attendance==='unknown'}">{{ r.attendance ? statuses[r.attendance] : '不计考勤' }}</span></td>
             <td data-title="平台排名">{{ r.result?.rank ?? '—' }}</td>
             <td data-title="通过">{{ r.result?.solved ?? '—' }}</td>
             <td data-title="得分">{{ r.result?.score ?? '—' }}</td>

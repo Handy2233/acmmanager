@@ -52,12 +52,13 @@ func (s *service) preview(w http.ResponseWriter, r *http.Request) {
 }
 
 // PreviewStandings stages an unfrozen individual scoreboard using only verified
-// accounts on that event's roster. Team entries and unrelated participants are
+// accounts eligible for the event. Team entries and unrelated participants are
 // discarded before storage. A coach must still explicitly confirm the preview.
 func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID int64, board platform.Standings) (Preview, error) {
-	if !board.Final {
-		return Preview{}, invalid("比赛尚未完成终测或榜单未解封")
-	}
+	return reviewStandings(ctx, db, actorID, contestID, &board)
+}
+
+func reviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID int64, board *platform.Standings) (Preview, error) {
 	var result Preview
 	var emptyBoard error
 	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -70,21 +71,21 @@ func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID 
 		if !authorized {
 			return &ValidationError{403, "FORBIDDEN", "仅在队教练可同步榜单"}
 		}
-		d := sourceData{Kind: "results", ContestID: contestID}
-		t, err := loadTarget(ctx, tx, "", idString(contestID), d)
-		if err != nil {
-			return err
-		}
-		conflicts := t.problemConflicts(board.Problems)
-		d, missingRanks, err := t.fromStandings(board, conflicts)
-		if err != nil {
-			return err
-		}
-		if !board.Limited && !board.Subset {
-			if err := d.supersede(ctx, tx, t.Platform, missingRanks); err != nil {
-				return err
+		var t *target
+		var snap snapshot
+		var err error
+		if board != nil {
+			t, snap, err = capture(ctx, tx, contestID, *board, false)
+		} else {
+			t, err = loadTarget(ctx, tx, "", idString(contestID), sourceData{Kind: "results", ContestID: contestID})
+			if err == nil {
+				snap, err = loadSnapshot(ctx, tx, t)
 			}
 		}
+		if err != nil {
+			return err
+		}
+		d, missingRanks := snap.Data, snap.Missing
 		var issues []Issue
 		if len(missingRanks) > 0 {
 			keys := strings.Join(missingRanks[:min(len(missingRanks), previewLimit)], "、")
@@ -100,7 +101,7 @@ func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID 
 			switch {
 			case len(issues) > 0:
 				emptyBoard = invalid(issues[0].Reason)
-			case board.Limited || board.Subset:
+			case snap.Partial:
 				emptyBoard = invalid("平台仅返回部分榜单，在可见范围内没有匹配的已核验账号。请核对访问范围或补录终榜，不能据此判定缺席")
 			default:
 				emptyBoard = invalid("没有匹配的个人成绩，请核对参赛名单和已核验的平台账号")
@@ -108,15 +109,9 @@ func PreviewStandings(ctx context.Context, db *pgxpool.Pool, actorID, contestID 
 			return nil
 		}
 		result, err = stage(ctx, tx, actorID, "api", d, t, issues...)
-		result.Notice = board.Notice
+		result.Notice = snap.Notice
 		if len(issues) > 0 {
 			result.Notice += issues[0].Reason
-		}
-		if len(conflicts) > 0 {
-			result.Notice += "场内题号 " + strings.Join(slices.Sorted(maps.Keys(conflicts)), "、") +
-				" 的外站题号与本地映射不符，已跳过这些题的逐题成绩。请核对题单后再定榜。"
-		} else if len(t.Problems) == 0 {
-			result.Notice += "本场未配置题单，仅核对个人总榜。"
 		}
 		return err
 	})
@@ -199,7 +194,11 @@ func (t *target) fromStandings(board platform.Standings, conflicts map[string]bo
 
 // Only the observed team results matter. Ignore display order, unrelated
 // participants and the requesting coach when detecting a changed final board.
-func (d *sourceData) supersede(ctx context.Context, tx pgx.Tx, platformCode string, missingRanks []string) error {
+func (snap *snapshot) identify(t *target) error {
+	if !t.Discovered && snap.Partial {
+		return nil
+	}
+	d := &snap.Data
 	values := func(rows []PreviewRow) [][]string {
 		out := make([][]string, len(rows))
 		for i, r := range rows {
@@ -210,17 +209,42 @@ func (d *sourceData) supersede(ctx context.Context, tx pgx.Tx, platformCode stri
 	}
 	// Also cover a previously ranked account that has since been disabled.
 	// Such a key remains part of the check even if it is no longer imported.
-	key, err := digest([]any{values(d.Rows), values(d.Cells), missingRanks})
+	key, err := digest([]any{values(d.Rows), values(d.Cells), snap.Missing})
 	if err != nil {
 		return err
 	}
-	d.CompleteKey = key
+	if !snap.Partial {
+		d.CompleteKey = key
+	}
+	if t.Discovered {
+		// Hash only the matched identities. Changing an unrelated account is
+		// harmless, but reusing a handle or a problem label is not.
+		owners := make(map[string]binding, len(d.Rows))
+		for _, row := range d.Rows {
+			entry, code := row.Values[0], row.Values[1]
+			b := t.Accounts[entry]
+			if !b.Verified || t.Roster[code] != b.MemberID {
+				return conflict("队员或已核验账号绑定发生变化，请重新同步终榜")
+			}
+			owners[entry] = b
+		}
+		snap.matched = len(owners)
+		d.CacheKey, err = digest([]any{key, owners, snap.Partial, t.Platform, t.ExternalKey, t.DurationSeconds, t.Problems, t.ExternalRefs})
+	}
+	return err
+}
+
+func (d *sourceData) supersede(ctx context.Context, tx pgx.Tx, platformCode string) error {
+	if d.CompleteKey == "" && d.CacheKey == "" {
+		return nil
+	}
 	// Release the old unique fingerprint for a legitimate A -> B -> A
 	// reversal. Retain its batch ID so old confirmations still return 412.
-	_, err = tx.Exec(ctx, `UPDATE source_batch
+	_, err := tx.Exec(ctx, `UPDATE source_batch
         SET phase='rejected', staged=NULL, fingerprint='superseded.'||id::text||'.'||fingerprint
         WHERE platform=$1 AND channel='api' AND scope_key=$2 AND phase='preview'
-            AND staged->>'completeKey' <> $3`, platformCode, d.scope(), key)
+            AND (($3<>'' AND staged->>'completeKey' <> $3)
+                OR ($4<>'' AND staged->>'cacheKey' <> $4))`, platformCode, d.scope(), d.CompleteKey, d.CacheKey)
 	return err
 }
 

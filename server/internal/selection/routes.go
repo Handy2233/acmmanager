@@ -132,7 +132,10 @@ func validateScope(ctx context.Context, tx pgx.Tx, members, rounds []int64) erro
 	}
 	rows, err := tx.Query(ctx, `SELECT c.platform,coalesce(c.external_key,''),c.problem_list_verified,
         ARRAY(SELECT problem_id FROM contest_problem WHERE contest_id=c.id ORDER BY problem_id)::text,
-        (SELECT count(*) FROM attendance a WHERE a.contest_id=c.id AND a.member_id=ANY($2::bigint[]))
+        (SELECT count(*) FROM unnest($2::bigint[]) candidate(id)
+         WHERE EXISTS(SELECT FROM attendance a WHERE a.contest_id=c.id AND a.member_id=candidate.id)
+            OR EXISTS(SELECT FROM result r JOIN source_batch b ON b.id=r.batch_id AND b.phase='committed'
+                      WHERE r.contest_id=c.id AND r.member_id=candidate.id AND r.format='solo'))
       FROM contest c WHERE c.id=ANY($1::bigint[]) AND c.format='solo' AND c.kind<>'virtual' AND c.phase<>'cancelled'
       ORDER BY c.id FOR SHARE OF c`, rounds, members)
 	if err != nil {
@@ -150,7 +153,7 @@ func validateScope(ctx context.Context, tx pgx.Tx, members, rounds []int64) erro
 			return err
 		}
 		if participants != len(members) {
-			return validation("所有候选人都应在各场应到名单内，缺少成绩可稍后补录")
+			return validation("每位候选人都应有本场已确认成绩，或列入本场应到名单")
 		}
 		if key != "" {
 			if strings.Trim(key, "0123456789") == "" {

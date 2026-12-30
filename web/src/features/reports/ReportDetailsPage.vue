@@ -8,6 +8,7 @@ import { memberList, memberName } from '../../shared/members'
 import { timestamp } from '../../shared/format'
 import { useResource } from '../../shared/state'
 import { rangeText } from '../evaluation/types'
+import PerformancePanel from '../evaluation/PerformancePanel.vue'
 import GrowthDetails from '../evaluation/GrowthDetails.vue'
 import AssessmentDetails from '../evaluation/AssessmentDetails.vue'
 import SelectionTable from '../selection/SelectionTable.vue'
@@ -48,7 +49,10 @@ const live = computed(() => {
       <AppealButton v-if="data.purpose === 'growth'" :targets="[{kind:'growth',id:data.id,name:'成长报告 #' + data.id}]" />
       <AppealButton v-if="data.purpose === 'assessment' && period" :period="period" label="申请更正考核记录" />
     </section>
-    <GrowthDetails v-if="data.purpose === 'growth'" :growth="data.data" />
+    <template v-if="data.purpose === 'growth'">
+      <PerformancePanel v-if="data.data.performance" :report="data.data.performance" historical />
+      <GrowthDetails :growth="data.data" />
+    </template>
     <AssessmentDetails v-else-if="data.purpose === 'assessment'" :assessment="data.data" historical />
     <SelectionTable v-else :summary="data.data" historical />
   </div>

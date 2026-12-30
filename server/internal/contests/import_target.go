@@ -18,8 +18,10 @@ type target struct {
 	Platform        string
 	ContestID       int64
 	ContestVersion  string
+	ExternalKey     string `json:"-"` // Bound to the review token by ContestVersion.
 	DurationSeconds int64
 	Verified        bool
+	Discovered      bool             `json:",omitempty"`
 	Roster          map[string]int64 // member code -> ID
 	Accounts        map[string]binding
 	Bound           map[int64]bool
@@ -35,8 +37,9 @@ type externalRef struct {
 }
 
 type binding struct {
-	MemberID int64
-	Verified bool
+	AccountID int64
+	MemberID  int64
+	Verified  bool
 }
 
 type resultValue struct {
@@ -88,11 +91,12 @@ func loadTarget(ctx context.Context, tx pgx.Tx, platformCode, scope string, d so
 	id, _ := httpx.ParseID(scope)
 	var phase string
 	var ended bool
-	err := tx.QueryRow(ctx, `SELECT id,platform,phase,problem_list_verified,xmin::text,ends_at<=now(),
-               ceil(extract(epoch FROM ends_at-starts_at))::bigint
+	err := tx.QueryRow(ctx, `SELECT id,platform,phase,problem_list_verified,xmin::text,coalesce(external_key,''),ends_at<=now(),
+               ceil(extract(epoch FROM ends_at-starts_at))::bigint,
+               EXISTS(SELECT FROM contest_automation WHERE contest_id=contest.id)
         FROM contest WHERE format='solo' AND
         (($1::bigint>0 AND id=$1) OR ($1=0 AND event_key=$2)) FOR UPDATE`, id, scope).
-		Scan(&t.ContestID, &t.Platform, &phase, &t.Verified, &t.ContestVersion, &ended, &t.DurationSeconds)
+		Scan(&t.ContestID, &t.Platform, &phase, &t.Verified, &t.ContestVersion, &t.ExternalKey, &ended, &t.DurationSeconds, &t.Discovered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, missing()
 	}
@@ -122,10 +126,12 @@ func (t *target) loadRoster(ctx context.Context, tx pgx.Tx, d sourceData) error 
 		ID   int64
 		Code string
 	}
+	// Public series participation does not imply a training obligation.
+	// Manually created events retain their original roster boundary.
 	roster, err := rowsOf[member](ctx, tx, `SELECT m.id,m.code
-        FROM attendance a JOIN member m ON m.id=a.member_id
-        WHERE a.contest_id=$1 AND m.archived_at IS NULL AND m.role='member'
-        ORDER BY m.id FOR SHARE OF m`, t.ContestID)
+        FROM member m WHERE m.archived_at IS NULL AND m.role='member'
+          AND ($2::boolean OR EXISTS(SELECT FROM attendance a WHERE a.contest_id=$1 AND a.member_id=m.id))
+        ORDER BY m.id FOR SHARE OF m`, t.ContestID, t.Discovered)
 	if err != nil {
 		return err
 	}
@@ -141,11 +147,12 @@ func (t *target) loadRoster(ctx context.Context, tx pgx.Tx, d sourceData) error 
 		keys[i] = canonical(t.Platform, row.Values[0])
 	}
 	type account struct {
-		Key      string
-		MemberID int64
-		Verified bool
+		Key       string
+		AccountID int64
+		MemberID  int64
+		Verified  bool
 	}
-	bindingRows, err := rowsOf[account](ctx, tx, `SELECT external_key,member_id,verified_at IS NOT NULL
+	bindingRows, err := rowsOf[account](ctx, tx, `SELECT external_key,id,member_id,verified_at IS NOT NULL
         FROM oj_account WHERE platform=$1 AND disabled_at IS NULL
         AND (member_id=ANY($2::bigint[]) OR external_key=ANY($3::text[]))
         ORDER BY id FOR SHARE`, t.Platform, ids, keys)
@@ -159,7 +166,7 @@ func (t *target) loadRoster(ctx context.Context, tx pgx.Tx, d sourceData) error 
 		if _, dup := t.Accounts[k]; dup {
 			return conflict("存在重名平台账号，请先核实绑定")
 		}
-		t.Accounts[k] = binding{a.MemberID, a.Verified}
+		t.Accounts[k] = binding{a.AccountID, a.MemberID, a.Verified}
 		t.Bound[a.MemberID] = true
 	}
 	return nil

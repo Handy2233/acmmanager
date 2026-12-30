@@ -10,6 +10,7 @@
 |---|---|---|
 | `NormalizeAccount` | `bindAccount` | 规范化账号键。账号是否存在及是否属于申请人需要另行核验 |
 | `FetchSubmissions` | `syncSubmissions` | 输入已核验个人账号和游标，返回个人提交页。必须同时提供账号规范化 |
+| `DiscoverContests` | `discoverContests` | 输入起止时间，返回窗口内开赛的公开赛事。只包含比赛编号、标题、系列、赛制与起止时间 |
 | `FetchStandings` | `syncStandings` | 输入平台比赛编号，返回含终榜状态的场次结果。可独立于个人账号同步 |
 | `DescribeContest` | 随 `syncStandings` 使用 | 可选的轻量赛程查询。未配置时从榜单中取元数据，接口只返回赛程与题目，剔除参赛者 |
 | `ImportKinds` | `importKinds` | 允许使用的队内标准 CSV 模板。`results` 为总榜，`cells` 为逐题结果，`tasks` 为任务凭证 |
@@ -53,6 +54,19 @@ campus := platform.Adapter{
 
 客户端在自己的包内处理 URL、认证、返回字段、游标和重判。每页返回 `SubmissionPage`，中间页带 `NextPage`，最后一页带 `Checkpoint`。游标只存位置，不含鉴权信息。Worker 逐页幂等入库，全部成功后才推进持久游标。相同平台不同账号不得共享游标。遇到限流按平台退避，停止该平台的新任务时保留上次成功范围。
 
+### 示例 C · 添加公开赛程
+
+若平台有合适的公开赛程，注册 `DiscoverContests`，需要赛后自动获取榜单时再提供 `FetchStandings` 与账号匹配。两个方法使用同一客户端的限流预算。服务端每个平台运行独立的[日程与榜单任务](../server/internal/syncer/feeds.go)，账号同步、手动榜单使用原来的作业队列。
+
+```go
+campus.DiscoverContests = client.DiscoverContests
+campus.FetchStandings = client.Standings
+```
+
+赛程方法遵守 `[from, until)` 开赛时间窗口。返回 `[]platform.ScheduledContest`，按平台比赛 ID `ExternalKey` 去重。标题 `Title` 相同的不同场次保留。系列名 `Series`、赛制 `Ruleset`、开赛和结束时间 `StartsAt` 与 `EndsAt` 分别填写。使用平台稳定身份匹配队员。可参考[牛客系列赛](../server/internal/adapters/nowcoder/discovery.go)和 [Codeforces Div](../server/internal/adapters/codeforces/discovery.go)。
+
+日程自动写入 `contest` 并建立 `contest_automation` 记录。仅对存在在队已核验账号的平台自动获取近期已结束的榜单，[CacheStandings](../server/internal/contests/collection.go) 缓存时丢弃无关选手。教练按需单独设置应到名单、确认成绩及定榜。手工创建、取消或已定榜的场次不会被自动任务修改。调度关系与访问权限见[集中采集说明](collection.md)。
+
 ## 2. 前后端和存储边界
 
 ```mermaid
@@ -61,6 +75,9 @@ flowchart LR
     API --> Registry[只读注册表]
     API -->|请求同步| Worker[Go 后台任务]
     Worker --> Registry
+    Registry --> C[赛事日程适配器]
+    C --> Calendar[赛程与待核榜单]
+    Calendar -->|教练核验| Ingest
     Registry --> A[提交适配器]
     Registry --> B[榜单适配器]
     A --> Ingest[服务端校验与写入]
@@ -71,7 +88,7 @@ flowchart LR
 ```
 
 - **初始化**。应用在启动配置中选择模块，构造一次注册表，HTTP 和 Worker 使用一致的配置。编码规则为 `^[a-z][a-z0-9_]{0,31}$`，重复或非法注册会报错。新平台接入后执行 `acm migrate`，按 `registry.List()` 更新数据库目录。停用平台时从启用列表移除，保留历史行，编码不可复用于其他平台。
-- **Vue**。通过 [GET /api/v1/platforms](../api/openapi.yaml) 读取目录。账号选择器取 `bindAccount` 为真的平台，手动同步按钮检查 `syncSubmissions`。教练导入页按 `importKinds` 列出模板。查询历史数据时，即使原平台停用也显示原平台名或编码。
+- **Vue**。通过 [GET /api/v1/platforms](../api/openapi.yaml) 读取目录。账号选择器取 `bindAccount` 为真的平台，手动同步按钮检查 `syncSubmissions`。自动赛程按 `discoverContests` 展示，教练可通过 `GET /api/v1/contest-feeds` 查看最近一次检查和上次成功时间。教练导入页按 `importKinds` 列出模板。查询历史数据时，即使原平台停用也显示原平台名或编码。
 - **服务端**。从已核验账号或场次记录确定平台。创建任务、执行任务、预览与确认时都要核对对应能力。未启用或未注册的模块返回 `422 PLATFORM_UNAVAILABLE`，不支持的操作返回 `422 CAPABILITY_UNSUPPORTED`。账号归属和角色权限单独校验。客户端不能指定任意请求 URL。
 - **数据**。`oj_platform` 保留稳定编码和显示名。`source_batch.platform` 记录数据所属平台，`channel` 区分 `api`、`file`、`manual`。文件上传由服务端确定为 `file`。同一平台可以同时提供文件和 API。账号、题号、提交号及批次按平台隔离。队内场次使用 `local`。手工录入外站比赛时仍填写原比赛平台，渠道为 `manual`。
 - **评估**。只读取规范化后的事实。没有稳定题号的记录先待核。没有逐题成绩的总榜可以用于同场排名，不能推断专题通过率。若要增加全新数据类型，例如代码评审记录，需要单独扩展数据契约、存储和指标。

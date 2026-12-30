@@ -52,6 +52,7 @@ func Adapter(enabled bool) platform.Adapter {
 		c := New()
 		a.FetchSubmissions = c.Submissions
 		a.FetchStandings = c.Standings
+		a.DiscoverContests = c.DiscoverContests
 	}
 	return a
 }

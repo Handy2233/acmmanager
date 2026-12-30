@@ -159,7 +159,12 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry)
 	if err != nil || interval < 0 || interval > 0 && interval < time.Minute {
 		return errors.New("ACM_SYNC_INTERVAL must be 0s or at least 1m")
 	}
+	contestInterval, err := time.ParseDuration(env("ACM_CONTEST_INTERVAL", "30m"))
+	if err != nil || contestInterval < 0 || contestInterval > 0 && contestInterval < time.Minute {
+		return errors.New("ACM_CONTEST_INTERVAL must be 0s or at least 1m")
+	}
 	jobs := syncer.New(pool, registry)
+	jobs.SetContestInterval(contestInterval)
 	handler := httpapi.Handler(pool, registry, env("ACM_WEB_DIR", "web/dist"), secure, jobs.Register)
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	done := make(chan struct{})

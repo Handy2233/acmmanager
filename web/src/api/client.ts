@@ -73,6 +73,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
 }
 
 export const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal })
+export const postEmpty = <T>(path: string) => request<T>(path, { method: 'POST' })
 export const post = <T>(path: string, body: unknown = {}, ifMatch?: string) => request<T>(path, { method: 'POST', body, ifMatch })
 export const patch = <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body })
 export const put = <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body })

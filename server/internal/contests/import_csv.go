@@ -68,6 +68,7 @@ type sourceData struct {
 	Cells     []PreviewRow `json:"cells,omitempty"` // Optional second sheet on OJ imports.
 	// Only complete, unfiltered API standings can supersede one another.
 	CompleteKey string `json:"completeKey,omitempty"`
+	CacheKey    string `json:"cacheKey,omitempty"`
 }
 
 func (d sourceData) scope() string {

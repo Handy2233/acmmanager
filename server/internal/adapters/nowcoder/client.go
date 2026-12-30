@@ -58,6 +58,11 @@ func New(school, sessionFile string) *Client {
 }
 
 func (c *Client) get(ctx context.Context, path string, limit int64) ([]byte, error) {
+	return c.request(ctx, path, limit, true)
+}
+
+// The public calendar never needs the optional standings session.
+func (c *Client) request(ctx context.Context, path string, limit int64, withSession bool) ([]byte, error) {
 	select {
 	case c.turn <- struct{}{}:
 	case <-ctx.Done():
@@ -81,7 +86,7 @@ func (c *Client) get(ctx context.Context, path string, limit int64) ([]byte, err
 		return nil, invalid
 	}
 	req.Header.Set("User-Agent", "ACM-Manager/1.0")
-	if c.sessionFile != "" {
+	if withSession && c.sessionFile != "" {
 		// An optional, operator-provisioned site session is read only here.
 		// Never follow redirects, propagate response headers, or log secrets.
 		f, err := os.Open(c.sessionFile)

@@ -15,7 +15,7 @@ const emit = defineEmits<{ close: []; created: [id: string] }>()
 const { busy, error, run } = useAction()
 const { busy: reading, error: readError, run: read } = useAction()
 const title = ref('')
-const platform = ref(props.platforms.find(p => p.code === 'nowcoder')?.code ?? props.platforms[0]?.code ?? '')
+const platform = ref(props.platforms.find(p => p.code === 'vjudge')?.code ?? props.platforms[0]?.code ?? '')
 const externalKey = ref('')
 const key = computed(() => contestKey(platform.value, externalKey.value))
 const start = ref(shanghaiInput())
@@ -94,8 +94,9 @@ function submit() {
 </script>
 
 <template>
-  <Dialog title="新建训练赛" caption="个人赛" wide :busy="pending" @close="emit('close')">
+  <Dialog title="新建训练赛" caption="手动安排 · 个人赛" wide :busy="pending" @close="emit('close')">
     <form class="flow" @submit.prevent="submit">
+      <p class="hint">适用于 VJudge 自办赛、队内训练、虚拟参赛和特殊场次补录。自动赛程中已有的比赛，直接打开即可设置应到名单。</p>
       <div class="field-row">
         <label class="field">
           <span>比赛平台</span>
@@ -130,7 +131,7 @@ function submit() {
       </p>
 
       <label class="field">
-        <span>比赛名称</span><input v-model.trim="title" :disabled="pending" required maxlength="160" placeholder="如 牛客周赛、校内阶段考核">
+        <span>比赛名称</span><input v-model.trim="title" :disabled="pending" required maxlength="160" placeholder="如 VJudge 阶段考核、校内个人赛">
       </label>
       <div class="field-row">
         <label class="field">

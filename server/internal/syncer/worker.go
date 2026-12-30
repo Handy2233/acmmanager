@@ -38,6 +38,13 @@ type job struct {
 func (s *Service) Run(ctx context.Context, interval time.Duration) {
 	var workers sync.WaitGroup
 	for _, info := range s.registry.List() {
+		if info.DiscoverContests {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				s.feedLoop(ctx, info)
+			}()
+		}
 		workers.Add(1)
 		go func() {
 			defer workers.Done()

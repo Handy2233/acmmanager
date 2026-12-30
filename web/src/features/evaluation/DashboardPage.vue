@@ -8,9 +8,10 @@ import Dialog from '../../components/Dialog.vue'
 import { useResource } from '../../shared/state'
 import { timestamp } from '../../shared/format'
 import ContestTable from '../contests/ContestTable.vue'
-import type { Contest } from '../contests/types'
+import { myContest, needsReview, type Contest } from '../contests/types'
 import { readyForReview, type Task, type TrainingLog } from '../training/types'
 import { comparablePeriods, lastDays, previousPeriod, rangeQuery, rangeText, rateText, type Growth, type Overview } from './types'
+import { scoreText } from './performance'
 import RangeControls from './RangeControls.vue'
 import TrendChart from './TrendChart.vue'
 
@@ -89,7 +90,8 @@ const actions = computed(() => {
   const active = stats.value && 'members' in stats.value ? new Set(stats.value.members.map(m => m.memberId)) : null
   const tasks = data.tasks.filter(t => (!active || active.has(t.memberId)) && (!t.contestId || confirmed.has(t.contestId)))
   const now = Date.now()
-  const upcoming = events.filter(c => c.phase === 'scheduled' && Date.parse(c.startsAt) > now)
+  const upcoming = events.filter(c => c.phase === 'scheduled' && Date.parse(c.startsAt) > now &&
+    (isCoach.value ? c.expected > 0 : !!c.myAttendance && c.myAttendance !== 'excused'))
   const queue: Array<{title:string; sub:string; note:string; icon:typeof Link2; to:string; date?:number; hot?:boolean}> = []
   if (isCoach.value) {
     const unchecked = events.filter(c => c.pending > 0 && c.phase !== 'cancelled' && Date.parse(c.endsAt) <= now)
@@ -112,7 +114,7 @@ const actions = computed(() => {
       title:'复核训练小结',icon:BookOpenCheck,note:logs.length + ' 份',
       sub:'记录已核实的训练情况',to:'/training?tab=logs&pending=1',
     })
-    const unfinished = events.filter(c => c.phase !== 'final' && c.phase !== 'cancelled' && Date.parse(c.endsAt) <= now)
+    const unfinished = events.filter(needsReview)
     if (unfinished.length) queue.push({
       title:'核对比赛成绩',icon:Trophy,note:unfinished.length + ' 场',
       sub:unfinished[0].title,to:'/contests/' + unfinished[0].id,
@@ -134,9 +136,26 @@ const actions = computed(() => {
   return queue.slice(0,3)
 })
 const recent = computed(() => (board.data.value ?? []).filter(c => {
+  if (isCoach.value ? c.discovered && !c.expected && !c.resultCount && !c.collection?.matched : !myContest(c)) return false
   const date = timestamp(c.endsAt).slice(0,10)
   return c.phase !== 'cancelled' && date >= period.value.from && date < period.value.until && Date.parse(c.endsAt) <= Date.now()
 }).sort((a,b) => Date.parse(b.endsAt) - Date.parse(a.endsAt)).slice(0,3))
+const competitive = computed(() => {
+  const s = stats.value
+  if (!s) return
+  if ('members' in s) {
+    const participants = s.members.filter(m => m.performance?.combined.rounds)
+    if (!participants.length) return
+    return [
+      participants.length + ' 人有有效成绩',
+      '牛客 ' + participants.filter(m => m.performance.nowcoder.rounds).length + ' 人',
+      'Codeforces ' + participants.filter(m => m.performance.codeforces.rounds).length + ' 人',
+    ]
+  }
+  const score = s.performance?.combined
+  if (!score?.rounds) return
+  return [score.rounds + ' 场有效', '累计积分 ' + scoreText(score.points), '加权均分 ' + scoreText(score.average)]
+})
 const noMembers = computed(() => stats.value && 'memberCount' in stats.value && stats.value.memberCount === 0)
 </script>
 
@@ -151,7 +170,7 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
       <div class="steps">
         <div><strong>01　登记队员</strong><p class="hint">分配队内编号和初始密码。首次登录时请队员更改密码。</p></div>
         <div><strong>02　核验平台账号</strong><p class="hint">按队内编号核对队员与平台身份，避免成绩错绑。</p></div>
-        <div><strong>03　创建首场训练赛</strong><p class="hint">锁定应到名单。赛后可按平台能力同步或导入核实的成绩。</p></div>
+        <div><RouterLink to="/contests" class="green"><strong>03　浏览训练赛程 →</strong></RouterLink><p class="hint">牛客和 Codeforces 赛事自动同步。按需设置应到名单，赛后核对成绩。</p></div>
       </div>
     </section>
     <Feedback v-if="current.loading.value || current.error.value" :loading="current.loading.value" :error="current.error.value" @retry="current.reload" />
@@ -168,6 +187,12 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
         </span>
       </button>
     </section>
+
+    <RouterLink v-if="competitive" class="card competition-link" :to="'/evaluation?tab=performance&'+filters">
+      <strong><Trophy />竞赛表现</strong>
+      <div class="row"><span v-for="part in competitive" :key="part">{{ part }}</span></div>
+      <span class="text-button">{{ isCoach ? '查看全队' : '逐场查看' }} <ArrowRight /></span>
+    </RouterLink>
 
     <div class="focus" :class="{single:!stats}">
       <TrendChart v-if="stats" :current="stats.daily" :previous="canCompare ? old?.daily : undefined" :team="isCoach" :unavailable="!observed" />
@@ -210,6 +235,15 @@ const noMembers = computed(() => stats.value && 'memberCount' in stats.value && 
 </template>
 
 <style scoped>
+.competition-link { display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding: 15px var(--gutter); gap: 8px 28px }
+.competition-link strong { display: flex; align-items: center; gap: 9px }
+.competition-link strong svg { color: var(--green) }
+.competition-link .row { color: var(--secondary); font-size: 13px; gap: 7px 24px }
+.competition-link:hover { border-color: var(--prev) }
+@media(max-width:740px) {
+  .competition-link { grid-template-columns: 1fr auto }
+  .competition-link .row { grid-row: 2; grid-column: 1 / -1; font-size: 12px; gap: 4px 12px }
+}
 .metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); overflow: hidden }
 .metric { padding: 21px clamp(20px,2.5vw,40px) 23px; position: relative; text-align: left; transition: background .15s }
 .metric + .metric::before { content: ''; position: absolute; background: var(--line); width: 1px; left: 0; top: 24px; bottom: 24px }
