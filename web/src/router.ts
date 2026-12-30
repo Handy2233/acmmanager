@@ -5,6 +5,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     roles?: Role[]
     title?: string
+    collectors?: boolean
   }
 }
 
@@ -23,6 +24,7 @@ export const router = createRouter({
     { path: '/members', component: () => import('./features/members/MembersPage.vue'), meta: { roles: ['coach', 'admin'], title: '成员管理' } },
     { path: '/accounts', component: () => import('./features/accounts/AccountsPage.vue'), meta: { roles: ['coach', 'member'], title: '平台账号' } },
     { path: '/operations', component: () => import('./features/operations/SyncStatusPage.vue'), meta: { roles: ['coach','admin'], title: '采集状态' } },
+    { path: '/collectors', component: () => import('./features/operations/CollectorsPage.vue'), meta: { roles:['member','coach','admin'], title:'采集授权', collectors:true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: () => ({ top: 0 }),

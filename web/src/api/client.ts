@@ -6,6 +6,7 @@ export const user = computed(() => session.value?.user ?? null)
 export const isCoach = computed(() => user.value?.role === 'coach')
 export const isAdmin = computed(() => user.value?.role === 'admin')
 export const isMember = computed(() => user.value?.role === 'member')
+export const isLeader = computed(() => isMember.value && !!user.value?.isLeader && !user.value.archived)
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string, readonly requestId?: string) {

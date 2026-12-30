@@ -3,10 +3,10 @@ import { RefreshCw } from '@lucide/vue'
 import { useJob } from '../../shared/sync'
 import { notify } from '../../shared/state'
 
-const props = defineProps<{ accountId: string }>()
+const props = defineProps<{ accountId: string; practice?: boolean }>()
 const emit = defineEmits<{ synced: [] }>()
 const {busy, error, paused, message, start} = useJob(() => {
-  notify('提交记录已同步')
+  notify(props.practice ? '主页练习统计已同步' : '提交记录已同步')
   emit('synced')
 })
 </script>
@@ -14,7 +14,7 @@ const {busy, error, paused, message, start} = useJob(() => {
 <template>
   <div class="sync">
     <button class="text-button" :disabled="busy" @click="start('/accounts/' + props.accountId + '/sync')">
-      <RefreshCw />{{ busy ? message : paused ? '查询进度' : '同步' }}
+      <RefreshCw />{{ busy ? message : paused ? '查询进度' : practice ? '同步主页' : '同步' }}
     </button>
     <p v-if="error" class="mini error" role="alert">{{ error }}</p>
     <p v-if="paused" class="mini">{{ message }}</p>

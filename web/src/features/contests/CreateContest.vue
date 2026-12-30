@@ -116,6 +116,7 @@ function submit() {
       </div>
       <p v-if="platform === 'nowcoder' && kind !== 'virtual'" class="hint">以赛时总榜统计正式参赛和打星成绩，不含赛后练习。请核对队员的牛客 UID。</p>
       <p v-if="platform === 'codeforces' && kind !== 'virtual'" class="hint">成绩同步使用正式公开榜，不含赛后练习。</p>
+      <p v-if="platform === 'luogu' && kind !== 'virtual'" class="hint">洛谷支持公开个人赛。按已核验的数字 UID 匹配已开放的榜单，未匹配到成绩需另行核实。</p>
       <div v-if="replacePrompt" class="notice warn row between">
         读取后将替换当前的比赛信息和题单，保留应到名单。
         <div class="actions">

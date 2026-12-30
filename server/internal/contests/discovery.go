@@ -20,7 +20,7 @@ func lockSchedule(ctx context.Context, tx pgx.Tx, code string) error {
 
 func externalContestKey(code, raw string) string {
 	key := strings.TrimSpace(raw)
-	if (code == "codeforces" || code == "nowcoder") && strings.Trim(key, "0123456789") == "" {
+	if (code == "codeforces" || code == "nowcoder" || code == "luogu") && strings.Trim(key, "0123456789") == "" {
 		return strings.TrimLeft(key, "0")
 	}
 	return key
@@ -92,7 +92,7 @@ func Discover(ctx context.Context, tx pgx.Tx, code string, events []platform.Sch
 	    FROM incoming i
 	    WHERE NOT EXISTS(
 	        SELECT FROM contest c WHERE c.platform=$1 AND c.kind<>'virtual' AND c.format='solo'
-	          AND (c.external_key=i.key OR ($1 IN ('nowcoder','codeforces') AND c.external_key~'^[0-9]+$'
+	          AND (c.external_key=i.key OR ($1 IN ('nowcoder','codeforces','luogu') AND c.external_key~'^[0-9]+$'
 	               AND ltrim(c.external_key,'0')=i.key)))
 	    ON CONFLICT DO NOTHING RETURNING id,external_key
 	) INSERT INTO contest_automation(contest_id,series)

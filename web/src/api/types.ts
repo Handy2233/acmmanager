@@ -6,6 +6,7 @@ export interface Member {
   code: string
   displayName: string
   role: Role
+  isLeader: boolean
   archived: boolean
   mustChangePassword: boolean
 }
@@ -19,8 +20,11 @@ export interface Platform {
   name: string
   bindAccount: boolean
   syncSubmissions: boolean
+  syncPractice: boolean
+  collectorPractice: boolean
   syncStandings: boolean
   discoverContests: boolean
+  collectorStandings?: boolean
   importKinds: ImportKind[]
 }
 export interface Account {
@@ -31,6 +35,7 @@ export interface Account {
   verified: boolean
   coveredFrom: string | null
   coveredUntil: string | null
+  profileAt?: string | null
 }
 export interface Resource {
   id: Id

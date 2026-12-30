@@ -53,7 +53,7 @@ func (s *service) members(w http.ResponseWriter, r *http.Request) {
 		failure(w, r, errForbidden)
 		return
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,code,display_name,role,archived_at IS NOT NULL,must_change_password
+	rows, err := s.pool.Query(r.Context(), `SELECT id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader
         FROM member WHERE $1 OR role='member' ORDER BY archived_at IS NOT NULL, code`, actor.Role == "admin")
 	if err != nil {
 		failure(w, r, err)
@@ -80,6 +80,7 @@ func CreateMember(ctx context.Context, pool *pgxpool.Pool, actor httpx.User, u h
 	if err != nil {
 		return httpx.User{}, err
 	}
+	u.IsLeader = false
 	u.MustChangePassword = actor.ID != 0 || u.MustChangePassword
 	err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `INSERT INTO member(code,display_name,role,password_hash,must_change_password)
@@ -200,9 +201,10 @@ func (s *service) update(w http.ResponseWriter, r *http.Request) {
 		}
 		err := tx.QueryRow(ctx, `UPDATE member SET display_name=COALESCE($2,display_name),
             password_hash=COALESCE($3,password_hash),must_change_password=must_change_password OR $3::text IS NOT NULL,
+            is_leader=CASE WHEN $4::boolean THEN false ELSE is_leader END,
             archived_at=CASE WHEN $4::boolean IS NULL THEN archived_at WHEN $4 THEN coalesce(archived_at,now()) ELSE NULL END
-            WHERE id=$1 RETURNING id,code,display_name,role,archived_at IS NOT NULL,must_change_password`,
-			id, in.DisplayName, hash, in.Archived).Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.Archived, &u.MustChangePassword)
+            WHERE id=$1 RETURNING id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader`,
+			id, in.DisplayName, hash, in.Archived).Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.Archived, &u.MustChangePassword, &u.IsLeader)
 		if err != nil {
 			return err
 		}

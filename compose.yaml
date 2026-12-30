@@ -40,8 +40,10 @@ services:
       ACM_SYNC_INTERVAL: "${ACM_SYNC_INTERVAL:-30m}"
       ACM_CONTEST_INTERVAL: "${ACM_CONTEST_INTERVAL:-30m}"
       ACM_NOWCODER: "${ACM_NOWCODER:-true}"
+      ACM_LUOGU: "${ACM_LUOGU:-true}"
       ACM_NOWCODER_SCHOOL: "${ACM_NOWCODER_SCHOOL:-}"
       ACM_NOWCODER_SESSION_FILE: "${ACM_NOWCODER_SESSION_FILE:-}"
+      ACM_COLLECTOR_DIR: "${ACM_COLLECTOR_DIR:-}"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777

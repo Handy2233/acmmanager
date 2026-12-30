@@ -89,7 +89,7 @@ func (c *Client) DiscoverContests(ctx context.Context, from, until time.Time) ([
 		if page > 0 {
 			path = "/acm/contest/vip-end-index?topCategoryFilter=13&page=" + strconv.Itoa(page)
 		}
-		data, err := c.request(ctx, path, 3<<20, false)
+		data, err := c.request(ctx, path, 3<<20, session{})
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +127,7 @@ func (c *Client) DiscoverContests(ctx context.Context, from, until time.Time) ([
 			break
 		}
 		if page >= maxHistoryPages {
-			return nil, &failure{"牛客赛历超过本次可读取的历史范围，请缩短同步窗口", false}
+			return nil, &failure{msg: "牛客赛历超过本次可读取的历史范围，请缩短同步窗口", status: "limited"}
 		}
 	}
 	slices.SortFunc(events, func(a, b platform.ScheduledContest) int {

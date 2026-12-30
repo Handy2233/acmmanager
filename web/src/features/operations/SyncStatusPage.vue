@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Activity, AlertCircle, ArrowRight, CalendarDays, CheckCircle2, ListChecks, RefreshCw, Users } from '@lucide/vue'
+import { Activity, AlertCircle, ArrowRight, CalendarDays, CheckCircle2, ListChecks, RefreshCw, ShieldCheck, Users } from '@lucide/vue'
 import { get, isCoach } from '../../api/client'
 import { timestamp } from '../../shared/format'
 import { useResource } from '../../shared/state'
@@ -76,6 +76,7 @@ function actionHint(p: PlatformStatus) {
     <h1>采集状态</h1>
     <div class="row">
       <span class="hint" v-if="data">截至 {{ timestamp(data.asOf) }}</span>
+      <RouterLink class="button" to="/collectors"><ShieldCheck />采集授权</RouterLink>
       <button class="button" :disabled="loading" @click="reload()"><RefreshCw />{{ loading ? '刷新中' : '刷新状态' }}</button>
     </div>
   </div>
@@ -127,8 +128,8 @@ function actionHint(p: PlatformStatus) {
               <dd :class="{attention:p.boardsFailed}">已缓存 {{ p.boardsReady }} · 失败 {{ p.boardsFailed }}</dd>
             </div>
             <template v-if="p.canSyncAccounts">
-              <div><dt>个人提交</dt><dd>{{ interval(p.accountIntervalSeconds) }} · 已覆盖 {{ p.coveredAccounts }} 个账号</dd></div>
-              <div><dt>个人最近成功</dt><dd>{{ timestamp(p.lastAccountSuccess) }}</dd></div>
+              <div><dt>{{ p.platform === 'luogu' ? '练习主页' : '个人提交' }}</dt><dd>{{ interval(p.accountIntervalSeconds) }} · {{ p.platform === 'luogu' ? '已读取' : '已覆盖' }} {{ p.coveredAccounts }} 个账号</dd></div>
+              <div><dt>{{ p.platform === 'luogu' ? '主页最近成功' : '个人最近成功' }}</dt><dd>{{ timestamp(p.lastAccountSuccess) }}</dd></div>
               <div><dt>超过同步周期</dt><dd :class="{attention:p.delayedAccounts}">{{ p.accountIntervalSeconds ? p.delayedAccounts+' 个账号' : '未开启定时同步' }}</dd></div>
             </template>
             <div v-if="p.canSyncAccounts || p.canSyncStandings">
@@ -146,6 +147,7 @@ function actionHint(p: PlatformStatus) {
         <h2>统计说明</h2>
         <p class="hint">近期终榜统计过去 28 天内开赛、已结束且尚未定榜的自动场次。缓存可能只覆盖部分选手，成绩仍需教练核对。任务队列包含等待重试的作业，自动赛程和终榜采集单独统计。</p>
         <p class="hint">只有核验过的在队账号才会匹配成绩。个人账号的“最近成功”展示最新一条成功记录，详细覆盖范围由教练在平台账号中核对。</p>
+        <p class="hint" v-if="platforms.some(p => p.platform === 'luogu')">洛谷主页成功同步表示已读取可见的练习统计。逐条提交由教练在「平台账号」中导入，主页统计不代表提交记录覆盖范围。</p>
         <div v-if="isCoach" class="row">
           <RouterLink class="text-button" to="/accounts">核对平台账号<ArrowRight /></RouterLink>
           <RouterLink class="text-button" to="/contests">查看训练赛<ArrowRight /></RouterLink>

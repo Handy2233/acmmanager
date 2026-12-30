@@ -11,7 +11,7 @@ import (
 
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/platform"
-	"acmmanager/server/internal/problem"
+	"acmmanager/server/internal/submission"
 )
 
 func (s *Service) syncAccount(ctx context.Context, j job) error {
@@ -21,6 +21,9 @@ func (s *Service) syncAccount(ctx context.Context, j job) error {
 	}
 	if src.platform != j.target.Platform || src.owner != j.target.MemberID {
 		return errBinding
+	}
+	if s.registry.HasPractice(src.platform) {
+		return s.syncPractice(ctx, j, src)
 	}
 	// Do not claim coverage for submissions arriving while the job paginates.
 	started := time.Now().UTC()
@@ -179,35 +182,13 @@ func insertSubmissions(ctx context.Context, tx pgx.Tx, j job, items []platform.S
 	if err != nil {
 		return err
 	}
-	batch := new(pgx.Batch)
-	found := make(map[string]bool)
+	rows := make([]submission.Record, 0, len(items))
 	for _, item := range items {
-		if !found[item.ProblemKey] {
-			if _, err := problem.Ensure(ctx, tx, problem.Ref{Platform: code, ExternalKey: item.ProblemKey, Name: item.ProblemName, Topics: item.Topics, NativeDifficulty: item.NativeDifficulty}); err != nil {
-				return err
-			}
-			found[item.ProblemKey] = true
-		}
-		batch.Queue(`INSERT INTO submission (platform,external_id,account_id,problem_key,submitted_at,mode,verdict,is_final,batch_id)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
-            ON CONFLICT(platform,external_id) DO UPDATE SET
-              account_id=excluded.account_id,mode=excluded.mode,verdict=excluded.verdict,
-              is_final=excluded.is_final,batch_id=excluded.batch_id
-            WHERE submission.problem_key=excluded.problem_key AND submission.submitted_at=excluded.submitted_at
-              AND (submission.account_id=excluded.account_id OR EXISTS (
-                  SELECT 1 FROM oj_account a WHERE a.id=submission.account_id AND a.member_id=$10 AND a.disabled_at IS NOT NULL))`,
-			code, item.ExternalID, j.target.ID, item.ProblemKey, item.SubmittedAt, item.Mode, item.Verdict, item.Final, batchID, j.target.MemberID)
+		rows = append(rows, submission.Record{AccountID: j.target.ID, MemberID: j.target.MemberID, Data: item})
 	}
-	result := tx.SendBatch(ctx, batch)
-	defer result.Close()
-	for range items {
-		tag, err := result.Exec()
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return errBinding
-		}
+	if err := submission.Write(ctx, tx, code, batchID, rows); err == submission.ErrOwnership {
+		return errBinding
+	} else {
+		return err
 	}
-	return result.Close()
 }

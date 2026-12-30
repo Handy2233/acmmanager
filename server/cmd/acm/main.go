@@ -24,7 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const version = "1.0.0"
+const version = "1.3.3"
 
 func main() {
 	if err := run(); err != nil {
@@ -61,8 +61,10 @@ func run() error {
 		fmt.Println("ACM Manager", version)
 		return nil
 	}
-	if command != "serve" && command != "migrate" && command != "init-admin" && command != "create-user" && command != "reset-password" && command != "check" {
-		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | init-admin [-pending-code CODE] | create-user -code CODE -name NAME -role coach|admin|member [-require-change] | reset-password -code CODE]")
+	switch command {
+	case "serve", "migrate", "init-admin", "create-user", "reset-password", "check", "install-collector":
+	default:
+		return errors.New("usage: acm [version | check | serve | migrate [-adopt-baseline] | init-admin [-pending-code CODE] | create-user -code CODE -name NAME -role coach|admin|member [-require-change] | reset-password -code CODE | install-collector -grant NUMBER]")
 	}
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -76,7 +78,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	luogu, err := toggle("ACM_LUOGU", true)
+	if err != nil {
+		return err
+	}
 	registry, err := platform.New(adapters.Modules(adapters.Config{
+		Luogu:      luogu,
 		Codeforces: cf, Nowcoder: nowcoder, NowcoderSchool: os.Getenv("ACM_NOWCODER_SCHOOL"),
 		NowcoderSessionFile: os.Getenv("ACM_NOWCODER_SESSION_FILE"),
 	})...)
@@ -111,6 +118,8 @@ func run() error {
 		}
 		slog.Info("database ready")
 		return nil
+	case "install-collector":
+		return installCollector(ctx, pool, registry, args)
 	case "init-admin":
 		return initAdmin(ctx, pool, args)
 	case "create-user":
@@ -144,6 +153,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool, registry *platform.Registry,
 	jobs := syncer.New(pool, registry)
 	jobs.SetContestInterval(contestInterval)
 	jobs.SetAccountInterval(interval)
+	jobs.SetCollectorDir(os.Getenv("ACM_COLLECTOR_DIR"))
 	webDir := env("ACM_WEB_DIR", "web/dist")
 	apiOnly, err := toggle("ACM_API_ONLY", false)
 	if err != nil {

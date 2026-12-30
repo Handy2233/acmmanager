@@ -27,6 +27,7 @@ export interface Task extends TrainingItem {
 }
 
 export interface TrainingLog extends TrainingItem {
+  etag: string
   practicedOn: string
   outcome: 'solved' | 'attempted'
   note: string

@@ -26,8 +26,12 @@ const { data, loading, error, reload } = useResource(async signal => {
   return { contests, platforms }
 })
 const members = useResource(async signal => isCoach.value ? activeMembers(await get<Member[]>('/members', signal)) : [])
-const scope: Record<string,string> = {nowcoder:'牛客周赛、小白月赛、练习赛、挑战赛', codeforces:'Codeforces Div 系列赛'}
-const sources = computed(() => data.value?.platforms.filter(p => p.discoverContests).map(p => scope[p.code] ?? p.name).join(' 和 '))
+const scope: Record<string,string> = {
+  nowcoder:'牛客周赛、小白月赛、练习赛、挑战赛',
+  codeforces:'Codeforces Div 系列赛',
+  luogu:'洛谷公开个人赛',
+}
+const sources = computed(() => data.value?.platforms.filter(p => p.discoverContests).map(p => scope[p.code] ?? p.name).join('、'))
 const focusList = computed(() => data.value?.contests.filter(isCoach.value ? needsReview : myContest) ?? [])
 const visible = computed(() => {
   const contests = focused.value ? focusList.value : data.value?.contests ?? []

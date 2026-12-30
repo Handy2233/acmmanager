@@ -21,6 +21,7 @@ type ranking struct {
 		BasicUID, ContestID, ContestBeginTime, ContestEndTime                    int64
 		RankScope, RankType                                                      string
 		PageCount, PageSize, PageCurrent, RankCount                              int
+		OnlyContestRank                                                          *bool
 		OnlyContestRankApplied, PostContestRankEnabled, PostContestAppendEnabled bool
 	}
 	ProblemData []problem
@@ -49,26 +50,41 @@ type cell struct {
 }
 
 func (c *Client) Describe(ctx context.Context, id string) (platform.Standings, error) {
-	return c.read(ctx, id, true)
+	return c.read(ctx, id, true, nil)
 }
 
 func (c *Client) Standings(ctx context.Context, id string) (platform.Standings, error) {
-	return c.read(ctx, id, false)
+	return c.read(ctx, id, false, nil)
 }
 
-func (c *Client) read(ctx context.Context, id string, metadataOnly bool) (platform.Standings, error) {
+// StandingsAs never falls back to the deployment session or the public view.
+// An authenticated result requires a matching basicUid on every rank page.
+func (c *Client) StandingsAs(ctx context.Context, id string, access platform.Access) (platform.Standings, error) {
+	return c.read(ctx, id, false, &access)
+}
+
+func (c *Client) read(ctx context.Context, id string, metadataOnly bool, access *platform.Access) (platform.Standings, error) {
 	var empty platform.Standings
-	event, err := c.event(ctx, id)
+	auth, err := c.session(access)
 	if err != nil {
 		return empty, err
 	}
+	event, err := c.event(ctx, id, auth)
+	if err != nil {
+		return empty, err
+	}
+	// The public response supplies contest and submission times, but no
+	// reliable version of the entire board. Leave UpdatedAt unset.
 	board := platform.Standings{Title: event.Name, StartsAt: time.UnixMilli(event.StartTime).UTC(),
 		EndsAt: time.UnixMilli(event.EndTime).UTC(), Ruleset: "other"}
 	if !event.IsFinished || !event.RankingVisible || board.EndsAt.After(time.Now()) {
+		if access != nil {
+			return empty, pending
+		}
 		board.Notice = "赛时榜单尚未公开，仅返回赛程。"
 		return board, nil
 	}
-	first, err := c.page(ctx, id, 1)
+	first, err := c.page(ctx, id, 1, auth)
 	if err != nil {
 		return empty, err
 	}
@@ -123,18 +139,20 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool) (platfo
 		return board, nil
 	}
 	if info.PageCount > maxPages {
-		return empty, &failure{"牛客榜单超过同步上限，请在服务端设置学校范围，或改用终榜文件", false}
+		return empty, &failure{msg: "牛客榜单超过同步上限，请在服务端设置学校范围，或改用终榜文件", status: "limited"}
 	}
 	seen := make(map[int64]bool)
 	for n := 1; n <= info.PageCount; n++ {
 		d := first
 		if n > 1 {
-			d, err = c.page(ctx, id, n)
+			d, err = c.page(ctx, id, n, auth)
 			if err != nil {
 				return empty, err
 			}
 			i := d.BasicInfo
-			if i.RankCount != info.RankCount || i.BasicUID != info.BasicUID || i.RankType != info.RankType || !slices.Equal(d.ProblemData, first.ProblemData) {
+			if i.RankCount != info.RankCount || i.BasicUID != info.BasicUID || i.RankType != info.RankType ||
+				i.ContestBeginTime != info.ContestBeginTime || i.ContestEndTime != info.ContestEndTime ||
+				!slices.Equal(d.ProblemData, first.ProblemData) {
 				return empty, invalid
 			}
 		}
@@ -157,7 +175,7 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool) (platfo
 		}
 	}
 	if len(board.Entries) == 0 && board.Limited {
-		return empty, &failure{"公开可见范围内未匹配到赛时成绩，请核对授权、学校范围或用教练终榜文件补录", false}
+		return empty, &failure{msg: "公开可见范围内未匹配到赛时成绩，请核对授权、学校范围或用教练终榜文件补录", status: "limited"}
 	}
 	return board, nil
 }

@@ -41,6 +41,8 @@ secrets/
 credentials.json
 cookies*.json
 cookies*.txt
+*.session
+.install-*
 *.key
 *.pem
 *.p12

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"acmmanager/server/internal/collectors"
 	"acmmanager/server/internal/contests"
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/platform"
@@ -32,7 +33,7 @@ type job struct {
 	attempt int
 }
 
-// Run processes at most one request per source at a time. Other platform
+// Run processes one queued job per platform at a time. Other platform
 // queues continue independently when one upstream service is slow.
 // Passing a non-positive interval disables automatic but not manual sync.
 func (s *Service) Run(ctx context.Context, interval time.Duration) {
@@ -57,12 +58,12 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 func (s *Service) loop(ctx context.Context, info platform.Info, interval time.Duration) {
 	var next time.Time
 	idle := 2 * time.Second
-	if !info.SyncSubmissions && !info.SyncStandings {
+	if !info.SyncSubmissions && !info.SyncPractice && !info.SyncStandings {
 		// Still drain stale jobs after a configuration change.
 		idle = time.Minute
 	}
 	for ctx.Err() == nil {
-		if info.SyncSubmissions && interval > 0 && !time.Now().Before(next) {
+		if (info.SyncSubmissions || info.SyncPractice) && interval > 0 && !time.Now().Before(next) {
 			scheduleCtx, cancel := context.WithTimeout(ctx, time.Minute)
 			if err := s.schedule(scheduleCtx, info.Code, interval); err != nil && ctx.Err() == nil {
 				slog.Warn("automatic sync scheduling failed", "platform", info.Code)
@@ -141,12 +142,7 @@ func (s *Service) perform(parent context.Context, j job) {
 		return
 	}
 	msg, retry := classify(err)
-	status, after := "failed", time.Now()
-	if retry && j.attempt < maxAttempts {
-		status = "queued"
-		delay := []time.Duration{15 * time.Second, 45 * time.Second, 2 * time.Minute}[j.attempt-1]
-		after = after.Add(delay)
-	}
+	status, after := j.nextAttempt(retry)
 	// Release the lease on graceful shutdown, even when the network context
 	// was cancelled. A newer worker's lease is never overwritten.
 	finishCtx, stop := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
@@ -159,6 +155,13 @@ func (s *Service) perform(parent context.Context, j job) {
 		return
 	}
 	slog.Warn("sync incomplete", "id", j.id, "attempt", j.attempt, "state", status, "platform", j.target.Platform)
+}
+
+func (j job) nextAttempt(retry bool) (string, time.Time) {
+	if retry && j.attempt > 0 && j.attempt < maxAttempts {
+		return "queued", time.Now().Add([]time.Duration{15 * time.Second, 45 * time.Second, 2 * time.Minute}[j.attempt-1])
+	}
+	return "failed", time.Now()
 }
 
 func classify(err error) (string, bool) {
@@ -234,23 +237,23 @@ func (s *Service) syncContest(ctx context.Context, j job) error {
 	if source.platform != j.target.Platform {
 		return errBinding
 	}
-	board, err := fetchLeased(ctx, s.db, j, func(ctx context.Context) (platform.Standings, error) {
-		return s.registry.Standings(ctx, source.platform, source.key)
+	round, err := fetchLeased(ctx, s.db, j, func(ctx context.Context) (collectors.Round, error) {
+		return s.collectors.Fetch(ctx, source.platform, source.key)
 	})
 	if err != nil {
 		return err
 	}
-	if !board.Final {
+	if !round.Final() {
 		return invalid("终榜尚未公布，请稍后再试")
 	}
 	return pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		return s.stageContest(ctx, tx, j, actor, source, board)
+		return s.stageContest(ctx, tx, j, actor, source, round)
 	})
 }
 
 // Lock job → contest → automation. The final lease check covers every write,
 // including cache updates and invalidation of an earlier coach preview.
-func (s *Service) stageContest(ctx context.Context, tx pgx.Tx, j job, actor httpx.User, expected source, board platform.Standings) error {
+func (s *Service) stageContest(ctx context.Context, tx pgx.Tx, j job, actor httpx.User, expected source, round collectors.Round) error {
 	if err := j.renew(ctx, tx); err != nil {
 		return err
 	}
@@ -261,7 +264,15 @@ func (s *Service) stageContest(ctx context.Context, tx pgx.Tx, j job, actor http
 	if fresh.key != expected.key || fresh.platform != expected.platform {
 		return errBinding
 	}
-	preview, err := contests.PreviewStandingsTx(ctx, tx, actor.ID, j.target.ID, board)
+	decision, err := s.collectors.Resolve(ctx, tx, j.target.ID, round)
+	if err != nil {
+		return err
+	}
+	if reject := decision.Rejected; reject != nil {
+		state, after := j.nextAttempt(reject.Retry)
+		return j.release(ctx, tx, state, reject.Message, after)
+	}
+	preview, err := contests.PreviewStandingsTx(ctx, tx, actor.ID, j.target.ID, decision.Board)
 	if err != nil {
 		var invalid *contests.ValidationError
 		if errors.As(err, &invalid) {
