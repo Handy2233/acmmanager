@@ -97,6 +97,7 @@ server/
       codeforces/             公开提交、赛程与终榜
       nowcoder/               牛客赛程与赛时总榜
     ingestion/                历史榜单与训练明细解析
+    passive/                  一次性配对、仅写设备身份、上报明细与撤销
     practice/                 训练明细预览、确认与账号训练趋势
     submission/               同步记录和授权文件共用的提交写入
     contests/                 自动收录、个人赛、名单、点名与成绩复核

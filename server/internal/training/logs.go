@@ -71,6 +71,8 @@ func (s service) log(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var errStaleLog = errors.New("stale training log")
+
 func (s service) review(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.ID(w, r, "id")
 	if !ok {
@@ -79,16 +81,19 @@ func (s service) review(w http.ResponseWriter, r *http.Request) {
 	actor := httpx.Actor(r).ID
 	s.write(w, r, 200, func(ctx context.Context, tx pgx.Tx) (int64, error) {
 		var reviewed bool
-		var outcome string
-		err := tx.QueryRow(ctx, `SELECT l.reviewed_by IS NOT NULL,l.outcome
+		var outcome, current string
+		err := tx.QueryRow(ctx, `SELECT l.reviewed_by IS NOT NULL,l.outcome,`+logTagSQL+`
             FROM training_log l JOIN member m ON m.id=l.member_id
             WHERE l.id=$1 AND l.member_id<>$2 AND m.archived_at IS NULL AND m.role='member'
-            FOR UPDATE OF l FOR SHARE OF m`, id, actor).Scan(&reviewed, &outcome)
+            FOR UPDATE OF l FOR SHARE OF m`, id, actor).Scan(&reviewed, &outcome, &current)
 		if err != nil {
 			return 0, err
 		}
 		if reviewed {
 			return 0, conflict("记录已核验，不能重复核验")
+		}
+		if tags := r.Header.Values("If-Match"); len(tags) != 1 || tags[0] != current {
+			return 0, errStaleLog
 		}
 		if _, err = tx.Exec(ctx, "UPDATE training_log SET reviewed_by=$2 WHERE id=$1", id, actor); err != nil {
 			return 0, err

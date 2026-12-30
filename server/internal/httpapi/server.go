@@ -15,6 +15,7 @@ import (
 	"acmmanager/server/internal/evaluation"
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/identity"
+	"acmmanager/server/internal/passive"
 	"acmmanager/server/internal/performance"
 	"acmmanager/server/internal/platform"
 	"acmmanager/server/internal/practice"
@@ -47,6 +48,7 @@ func Handler(pool *pgxpool.Pool, registry *platform.Registry, cfg Config, extra 
 	}
 	root, api := http.NewServeMux(), http.NewServeMux()
 	RegisterPlatforms(api, registry)
+	passive.Register(root, api, pool)
 	practice.Register(api, pool)
 	contests.Register(api, pool, registry)
 	performance.Register(api, pool)

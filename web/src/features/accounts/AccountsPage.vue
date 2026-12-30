@@ -12,6 +12,7 @@ import Dialog from '../../components/Dialog.vue'
 import PlatformBadge from '../../components/PlatformBadge.vue'
 import SyncButton from './SyncButton.vue'
 import PracticeDetails from './PracticeDetails.vue'
+import LuoguDevice from './LuoguDevice.vue'
 import PracticeImport from './PracticeImport.vue'
 
 const route = useRoute()
@@ -37,6 +38,14 @@ const platformInfo = (code: string) => platforms.value.find(p => p.code === code
 const platformName = (code: string) => platformInfo(code)?.name ?? code
 const pending = computed(() => all.value.filter(a => !a.verified).length)
 const importing = ref(false)
+const deviceAccount = ref<Account>()
+const fromDevice = ref('')
+function reviewDevice(csv: string) {
+  deviceAccount.value = undefined
+  fromDevice.value = csv
+  importing.value = true
+}
+watch(importing, active => { if (!active) fromDevice.value = '' })
 const canImport = computed(() => isCoach.value && !!platformInfo('luogu'))
 const canAnalyze = (a: Account) => a.verified && (a.platform === 'luogu' || a.platform === 'codeforces')
 const detail = computed(() => all.value.find(a => a.id === route.query.practice && canAnalyze(a)))
@@ -143,6 +152,7 @@ function save() {
               <td class="action-cell">
                 <div class="actions">
                   <button v-if="!a.verified && isCoach" class="text-button" @click="open('verify',a)">核验</button>
+                  <button v-if="a.verified && a.platform==='luogu'" class="text-button" @click="deviceAccount=a">{{ isCoach ? '设备上报' : '记录插件' }}</button>
                   <button v-if="canAnalyze(a)" class="text-button" @click="viewPractice(a.id)">训练详情</button>
                   <SyncButton v-if="a.verified && (platformInfo(a.platform)?.syncSubmissions || platformInfo(a.platform)?.syncPractice)"
                     :account-id="a.id" :practice="platformInfo(a.platform)?.syncPractice" @synced="reload" />
@@ -200,7 +210,8 @@ function save() {
       </div>
     </form>
   </Dialog>
-  <PracticeImport v-if="importing && canImport" @close="importing = false" @confirmed="reload" @open="viewPractice" />
+  <LuoguDevice v-if="deviceAccount" :account="deviceAccount" @close="deviceAccount=undefined" @review="reviewDevice" />
+  <PracticeImport v-if="importing && canImport" :initial-csv="fromDevice" @close="importing = false" @confirmed="reload" @open="viewPractice" />
 </template>
 
 <style scoped>
