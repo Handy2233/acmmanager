@@ -209,7 +209,7 @@ docker compose -f compose.yaml run --rm --no-deps -T \
 
 ## 可选浏览器插件
 
-参见[独立打包及配对](../extension/README.md)。校队工作台须部署在可达的 HTTPS 源站。代理要转发设备的 Authorization 头，勿记录敏感请求和响应。设备只使用 `/api/v1/passive/luogu/pair` 和 `/api/v1/passive/luogu/events`，无需启用通配 CORS。工作台管理设备仍使用同源会话和 CSRF 检查。
+参见[独立打包及配对](../extension/README.md)。校队工作台须部署在可达的 HTTPS 源站。代理要转发设备的 Authorization 头，勿记录敏感请求和响应。配对和上传分别使用 `/api/v1/passive/luogu/pair` 和 `/api/v1/passive/luogu/events`，无需启用通配 CORS。插件 1.1.0 起可在「服务器设置」中更换源站地址，手动连接测试使用 `GET /healthz`。工作台管理设备仍使用同源会话和 CSRF 检查。
 
 迁移 011 增加设备身份和独立上报表，不自动配对已有成员。恢复备份时旧授权可能已撤销，建议恢复到隔离环境后撤销旧设备身份，再恢复服务并重新配对。
 
