@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ACM Manager · 洛谷训练记录",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "minimum_chrome_version": "120",
   "description": "经本人配对后，在正常提交过程中记录本人提交与页面显示的评测结果，仅上传至校队服务。",
   "homepage_url": "http://127.0.0.1:8080/",

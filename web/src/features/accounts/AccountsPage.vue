@@ -15,7 +15,7 @@ import PracticeDetails from './PracticeDetails.vue'
 import LuoguDevice from './LuoguDevice.vue'
 import PracticeImport from './PracticeImport.vue'
 import ExtensionDownload from './ExtensionDownload.vue'
-import { luoguExtension } from './extension'
+import { defaultServer, luoguExtension } from './extension'
 
 const route = useRoute()
 const router = useRouter()
@@ -123,7 +123,9 @@ function save() {
         <PlatformBadge platform="luogu" />
         <div>
           <h3 class="row">洛谷训练记录插件 <span class="tag">v{{ luoguExtension.version }}</span></h3>
-          <p class="hint">配对后记录本人新提交和评测结果。支持电脑端 Chrome 和 Edge。</p>
+          <p class="hint">支持电脑端 Chrome 和 Edge，配对后记录本人的提交和评测结果。</p>
+          <p v-if="defaultServer" class="mini">默认服务器 <strong>{{ defaultServer.origin }}</strong>，安装后可修改。</p>
+          <p v-else class="mini amber">当前地址不受插件支持，将下载通用包。安装后请手动设置校队服务器。</p>
         </div>
       </div>
       <div class="row">
@@ -233,7 +235,7 @@ function save() {
 .account-heading { margin-bottom: 14px }
 .extension { padding: 16px var(--gutter); gap: 14px }
 .extension-info { display: flex; align-items: center; gap: 13px; min-width: 0 }
-.extension-info p { margin-top: 3px }
+.extension-info p { margin-top: 3px; overflow-wrap: anywhere }
 .extension-info .mark { width: 38px; height: 38px }
 .extension-info .tag { padding: 2px 7px; font-weight: 500 }
 .filters select, .search { width: 185px; height: 38px; font-size: 13px }

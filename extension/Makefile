@@ -20,6 +20,7 @@ if not (u.scheme == 'https' or (u.scheme == 'http' and local)) or not re.fullmat
 if any(host == domain or host.endswith('.'+domain) for domain in ('luogu.com.cn','luogu.com','luogu.org','luogu.cn','lgapi.cn')):
     raise SystemExit('Use the team origin')
 meta['homepage_url'] = origin+'/'
+meta['host_permissions'] = [u.scheme+'://'+host+'/*']
 dst = path('../dist') / ('acm-luogu-'+meta['version'])
 if not web:
     dst.mkdir(mode=0o755, parents=True,exist_ok=True)
