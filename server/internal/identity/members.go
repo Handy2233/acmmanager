@@ -53,8 +53,9 @@ func (s *service) members(w http.ResponseWriter, r *http.Request) {
 		failure(w, r, errForbidden)
 		return
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader
-        FROM member WHERE $1 OR role='member' ORDER BY archived_at IS NOT NULL, code`, actor.Role == "admin")
+	rows, err := s.pool.Query(r.Context(), `SELECT m.id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader,
+        coalesce(q.avatar_version::text,'') FROM member m LEFT JOIN member_qq q ON q.member_id=m.id
+        WHERE $1 OR role='member' ORDER BY archived_at IS NOT NULL, code`, actor.Role == "admin")
 	if err != nil {
 		failure(w, r, err)
 		return
@@ -203,8 +204,9 @@ func (s *service) update(w http.ResponseWriter, r *http.Request) {
             password_hash=COALESCE($3,password_hash),must_change_password=must_change_password OR $3::text IS NOT NULL,
             is_leader=CASE WHEN $4::boolean THEN false ELSE is_leader END,
             archived_at=CASE WHEN $4::boolean IS NULL THEN archived_at WHEN $4 THEN coalesce(archived_at,now()) ELSE NULL END
-            WHERE id=$1 RETURNING id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader`,
-			id, in.DisplayName, hash, in.Archived).Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.Archived, &u.MustChangePassword, &u.IsLeader)
+            WHERE id=$1 RETURNING id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader,
+            coalesce((SELECT avatar_version::text FROM member_qq WHERE member_id=$1),'')`,
+			id, in.DisplayName, hash, in.Archived).Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.Archived, &u.MustChangePassword, &u.IsLeader, &u.AvatarVersion)
 		if err != nil {
 			return err
 		}

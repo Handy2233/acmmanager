@@ -24,7 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const version = "1.3.6"
+const version = "1.4.0"
 
 func main() {
 	if err := run(); err != nil {

@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Activity, ChevronDown, KeyRound, Link2, LogOut, Moon, ShieldCheck, Sun } from '@lucide/vue'
+import { Activity, ChevronDown, LogOut, Moon, Settings, ShieldCheck, Sun } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { homeFor } from './router'
 import { isAdmin, isCoach, isLeader, logout, restoreSession, user } from './api/client'
-import { firstLetter, roles } from './shared/format'
+import { roles } from './shared/format'
 import { teamName, version } from './shared/site'
 import { notification, useAction } from './shared/state'
 import SignIn from './features/session/SignIn.vue'
-import PasswordForm from './features/session/PasswordForm.vue'
 import Feedback from './components/Feedback.vue'
-import Dialog from './components/Dialog.vue'
+import MemberAvatar from './components/MemberAvatar.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -18,7 +17,6 @@ const ready = ref(false)
 const { busy, error, run } = useAction()
 const menu = ref(false)
 const menuHost = ref<HTMLElement>()
-const changeOpen = ref(false)
 const dark = ref(false)
 const themePreference = window.matchMedia('(prefers-color-scheme: dark)')
 const tabs = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('acm-auth') : null
@@ -77,16 +75,14 @@ watch(user, (next, previous) => {
 })
 const navigation = computed(() => router.getRoutes().filter(item => {
   if (!user.value || !item.meta.title || !item.meta.roles?.includes(user.value.role)) return false
-  if (item.meta.collectors) return false
-  if (item.path === '/operations') return isAdmin.value
-  return item.path !== '/accounts' || user.value.role === 'coach'
+  if (item.meta.collectors || item.meta.menuOnly) return false
+  return item.path !== '/operations' || isAdmin.value
 }))
 const canViewCollectors = computed(() => isLeader.value || isCoach.value || isAdmin.value)
 const allowed = computed(() => user.value && route.meta.roles?.includes(user.value.role) &&
   (!route.meta.collectors || canViewCollectors.value))
 watch([user, () => route.fullPath, ready], () => {
   menu.value = false
-  changeOpen.value = false
   if (ready.value && user.value && !allowed.value) void router.replace(homeFor(user.value.role))
   const title = allowed.value && !user.value?.mustChangePassword ? route.meta.title : '登录'
   document.title = `${title || '校队训练'} · ${teamName || 'ACM Manager'}`
@@ -117,17 +113,16 @@ watch([user, () => route.fullPath, ready], () => {
           <span class="separator"></span>
           <div ref="menuHost" class="profile" @keydown.esc="menu = false">
             <button class="profile-trigger" :aria-expanded="menu" aria-label="个人菜单" @click="menu = !menu">
-              <span class="avatar">{{ firstLetter(user.displayName) }}</span>
+              <MemberAvatar :member="user" />
               <strong>{{ user.displayName }}</strong>
               <span v-if="isLeader" class="tag info leader">组长</span>
               <ChevronDown />
             </button>
             <div v-if="menu" class="card profile-menu">
               <div class="identity"><strong>{{ user.displayName }}</strong><p class="hint">{{ roles[user.role] }}{{ isLeader ? ' · 组长' : '' }} · {{ user.code }}</p></div>
-              <RouterLink v-if="!isAdmin" to="/accounts" @click="menu = false"><Link2 />平台账号</RouterLink>
+              <RouterLink to="/settings" @click="menu = false"><Settings />账号设置</RouterLink>
               <RouterLink v-if="canViewCollectors" to="/collectors" @click="menu = false"><ShieldCheck />采集授权</RouterLink>
               <RouterLink v-if="user.role === 'coach'" to="/operations" @click="menu = false"><Activity />采集状态</RouterLink>
-              <button @click="menu = false; changeOpen = true"><KeyRound />修改密码</button>
               <button :disabled="busy" @click="leave"><LogOut />退出登录</button>
               <p v-if="error" class="notice error" role="alert">{{ error }}</p>
             </div>
@@ -142,7 +137,6 @@ watch([user, () => route.fullPath, ready], () => {
       <span>{{ teamName || 'ACM Manager' }} · {{ roles[user.role] }}工作台<span v-if="version"> · v{{ version }}</span></span>
       <span>时间均为北京时间</span>
     </footer>
-    <Dialog v-if="changeOpen" title="修改密码" @close="changeOpen = false"><PasswordForm @close="changeOpen = false" /></Dialog>
   </template>
   <div v-if="notification" class="toast" role="status">{{ notification }}</div>
 </template>

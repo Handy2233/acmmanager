@@ -9,6 +9,7 @@ export interface Member {
   isLeader: boolean
   archived: boolean
   mustChangePassword: boolean
+  avatarVersion?: string
 }
 export interface Session {
   user: Member

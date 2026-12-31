@@ -1,7 +1,7 @@
-import { computed, shallowRef } from 'vue'
+import { computed, ref } from 'vue'
 import type { Session } from './types'
 
-const session = shallowRef<Session | null>(null)
+const session = ref<Session | null>(null)
 export const user = computed(() => session.value?.user ?? null)
 export const isCoach = computed(() => user.value?.role === 'coach')
 export const isAdmin = computed(() => user.value?.role === 'admin')
@@ -98,4 +98,9 @@ export async function logout() {
 export async function changePassword(currentPassword: string, newPassword: string) {
   await post<void>('/password', {currentPassword, newPassword})
   session.value = null
+}
+
+export function updateAvatarVersion(version: string) {
+  // Updating the picture must not invalidate other in-flight requests.
+  if (session.value) session.value.user.avatarVersion = version
 }

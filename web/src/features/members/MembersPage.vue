@@ -5,9 +5,10 @@ import { FileUp, Link2, Plus, Search, Users } from '@lucide/vue'
 import { isAdmin, isCoach, get, post, patch, put, user } from '../../api/client'
 import type { Member, Role } from '../../api/types'
 import { notify, useResource, useAction } from '../../shared/state'
-import { checkPassword, firstLetter, roles } from '../../shared/format'
+import { checkPassword, roles } from '../../shared/format'
 import { matchesMember } from '../../shared/members'
 import Dialog from '../../components/Dialog.vue'
+import MemberAvatar from '../../components/MemberAvatar.vue'
 import Feedback from '../../components/Feedback.vue'
 import BatchEnrollment from './BatchEnrollment.vue'
 
@@ -118,7 +119,7 @@ function save() {
             <tr v-for="m in people" :key="m.id">
               <td>
                 <div class="row">
-                  <span class="avatar">{{ firstLetter(m.displayName) }}</span><strong>{{ m.displayName }}</strong>
+                  <MemberAvatar :member="m" /><strong>{{ m.displayName }}</strong>
                   <span v-if="m.id === user?.id" class="mini">本人</span>
                   <span v-if="canLead(m) && m.isLeader" class="tag info">组长</span>
                 </div>
@@ -132,7 +133,7 @@ function save() {
               </td>
               <td class="action-cell">
                 <div class="actions">
-                  <template v-if="m.id === user?.id"><span class="mini">从个人菜单修改密码</span></template>
+                  <template v-if="m.id === user?.id"><RouterLink class="text-button" to="/settings/password">修改密码</RouterLink></template>
                   <template v-else>
                     <RouterLink v-if="isCoach && !m.archived" :to="{ path:'/evaluation',query:{ member:m.id } }" class="text-button">个人评估</RouterLink>
                     <RouterLink v-if="isCoach && m.archived" :to="{ path:'/reports',query:{ member:m.id } }" class="text-button">历史报告</RouterLink>

@@ -8,7 +8,7 @@ AMD64 主机使用下列文件名。ARM64 主机请使用对应架构的文件�
 
 ```bash
 set -euo pipefail
-release=acm-manager-1.3.6-linux-amd64
+release=acm-manager-1.4.0-linux-amd64
 sha256sum -c "$release.tar.gz.sha256"
 sudo install -d -m 0755 /opt/acm-manager
 sudo test ! -e "/opt/acm-manager/$release"
@@ -102,6 +102,10 @@ location / {
 4. 教练在「训练档案 → 团队周报」选择上周、队员与报告种类。确认后仅发布可发布的记录，保留旧版本。处理暂缓项后可再次预览。不要用未核实的资料进行正式考核。
 
 `ACM_CONTEST_INTERVAL` 与 `ACM_SYNC_INTERVAL` 分别控制自动赛程和账号同步（CF 提交、洛谷练习汇总），默认均为 `30m`，设为 `0s` 则只保留手动操作。可选的 `ACM_NOWCODER_SCHOOL` 使用完整校名。匿名榜单可能被截断，缺席不能据此推断。若有授权专用账号，在管理员管理的只读文件中保存单行会话，由 `ACM_NOWCODER_SESSION_FILE` 指向其绝对路径。该专用账号读取比赛详情和榜单时采用 Android Chrome 159 手机浏览器的标准 User-Agent，服务端在每页榜单读取前后核对比赛页的登录状态和访问者 UID。若登录失效、身份发生变化或无法核验，停止本次采集。不要写入仓库、日志或发行包。
+
+### 个人账号设置
+
+在「个人菜单 → 账号设置」修改密码、管理平台账号或选用 QQ 头像。自动获取头像需要应用服务可通过 HTTPS 访问 `q1.qlogo.cn`。QQ 号和重新编码后的头像随数据库备份保存，请妥善保管。网络异常时可以稍后点击「刷新头像」或「重试获取头像」。
 
 ### 组长授权采集
 

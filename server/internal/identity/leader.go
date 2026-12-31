@@ -40,9 +40,10 @@ func (s *service) leader(w http.ResponseWriter, r *http.Request) {
 		if !current {
 			return errForbidden
 		}
-		if err := tx.QueryRow(ctx, `SELECT id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader
+		if err := tx.QueryRow(ctx, `SELECT id,code,display_name,role,archived_at IS NOT NULL,must_change_password,is_leader,
+            coalesce((SELECT avatar_version::text FROM member_qq WHERE member_id=$1),'')
             FROM member WHERE id=$1 FOR UPDATE`, id).Scan(&target.ID, &target.Code, &target.DisplayName, &target.Role,
-			&target.Archived, &target.MustChangePassword, &target.IsLeader); err != nil {
+			&target.Archived, &target.MustChangePassword, &target.IsLeader, &target.AvatarVersion); err != nil {
 			return err
 		}
 		if target.Role != "member" || target.Archived {
