@@ -18,8 +18,8 @@ var labelPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,12}$`)
 type ranking struct {
 	IsContestFinished bool
 	BasicInfo         struct {
-		BasicUID, ContestID, ContestBeginTime, ContestEndTime                    int64
-		RankScope, RankType                                                      string
+		ContestID, ContestBeginTime, ContestEndTime                              int64
+		RankScope, RankType, SearchUserName                                      string
 		PageCount, PageSize, PageCurrent, RankCount                              int
 		OnlyContestRank                                                          *bool
 		OnlyContestRankApplied, PostContestRankEnabled, PostContestAppendEnabled bool
@@ -58,7 +58,7 @@ func (c *Client) Standings(ctx context.Context, id string) (platform.Standings, 
 }
 
 // StandingsAs never falls back to the deployment session or the public view.
-// An authenticated result requires a matching basicUid on every rank page.
+// The contest viewer must match the verified account throughout the read.
 func (c *Client) StandingsAs(ctx context.Context, id string, access platform.Access) (platform.Standings, error) {
 	return c.read(ctx, id, false, &access)
 }
@@ -84,7 +84,7 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool, access 
 		board.Notice = "赛时榜单尚未公开，仅返回赛程。"
 		return board, nil
 	}
-	first, err := c.page(ctx, id, 1, auth)
+	first, err := c.page(ctx, id, 1, auth, event)
 	if err != nil {
 		return empty, err
 	}
@@ -126,14 +126,20 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool, access 
 		board.Subset = true
 		board.Notice += "仅匹配学校为“" + c.school + "”的记录。"
 	}
-	if info.BasicUID <= 0 {
+	if event.viewerID == 0 {
 		board.Limited = true
 		board.Notice += fmt.Sprintf("当前仅有公开范围（返回 %d 行），未匹配者请核对或补录。", info.RankCount)
+	} else if event.SettingInfo.RankLimit > 0 {
+		board.Limited = true
+		board.Notice += "比赛设置了榜单人数上限，未匹配者请核对或补录。"
 	} else if info.PageCount > maxPages {
 		board.Limited = true
 		board.Notice += "榜单过长，请限定学校后再同步。"
 	} else {
 		board.RankCount = &info.RankCount
+	}
+	if auth.dedicated {
+		board.Notice += "已核验牛客专用账号。"
 	}
 	if metadataOnly {
 		return board, nil
@@ -145,12 +151,12 @@ func (c *Client) read(ctx context.Context, id string, metadataOnly bool, access 
 	for n := 1; n <= info.PageCount; n++ {
 		d := first
 		if n > 1 {
-			d, err = c.page(ctx, id, n, auth)
+			d, err = c.page(ctx, id, n, auth, event)
 			if err != nil {
 				return empty, err
 			}
 			i := d.BasicInfo
-			if i.RankCount != info.RankCount || i.BasicUID != info.BasicUID || i.RankType != info.RankType ||
+			if i.RankCount != info.RankCount || i.RankType != info.RankType ||
 				i.ContestBeginTime != info.ContestBeginTime || i.ContestEndTime != info.ContestEndTime ||
 				!slices.Equal(d.ProblemData, first.ProblemData) {
 				return empty, invalid
