@@ -111,11 +111,18 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	for i := range sources {
 		s.describe(&sources[i])
 	}
-	history, err := s.db.Query(ctx, `SELECT c.id,c.title,c.platform,r.observed_at,r.updated_at,r.origin,
+	// Pick the most recent receipt per visible contest before applying the
+	// limit. Even a failed run supersedes an old success in this status view.
+	history, err := s.db.Query(ctx, `WITH latest AS (
+        SELECT DISTINCT ON (r.contest_id) r.*
+        FROM collector_run r
+        WHERE $1::bigint=0 OR EXISTS(SELECT FROM contest_automation a WHERE a.contest_id=r.contest_id)
+        ORDER BY r.contest_id,r.observed_at DESC,r.id DESC
+    )
+    SELECT c.id,c.title,c.platform,r.observed_at,r.updated_at,r.origin,
         r.total,r.success,r.total-r.success,r.conflicts,r.duplicates,r.method,r.status
-        FROM collector_run r JOIN contest c ON c.id=r.contest_id
-        WHERE $1::bigint=0 OR EXISTS(SELECT FROM contest_automation a WHERE a.contest_id=c.id)
-        ORDER BY r.observed_at DESC,r.id DESC LIMIT 30`, scope)
+    FROM latest r JOIN contest c ON c.id=r.contest_id
+    ORDER BY r.observed_at DESC,r.id DESC LIMIT 30`, scope)
 	if err != nil {
 		httpx.Internal(w, r, err)
 		return

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { ArrowRight, KeyRound, RefreshCw } from '@lucide/vue'
 import { get, isAdmin, isCoach, isLeader, put, user } from '../../api/client'
 import type { Platform } from '../../api/types'
@@ -40,6 +40,17 @@ function refresh() {
   void reload()
   void catalog.reload()
 }
+
+// Read local receipts only. Do not trigger an OJ refresh or interrupt a grant dialog.
+function refreshIfVisible() {
+  if (!document.hidden && !loading.value && !busy.value && !selected.value) void reload()
+}
+const timer = window.setInterval(refreshIfVisible, 30_000)
+document.addEventListener('visibilitychange', refreshIfVisible)
+onScopeDispose(() => {
+  window.clearInterval(timer)
+  document.removeEventListener('visibilitychange', refreshIfVisible)
+})
 
 function open(source: Collector) {
   saveError.value = ''
