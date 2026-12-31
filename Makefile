@@ -33,6 +33,7 @@ release: web
 	install -m 0644 db/migrations/*.sql "$$out/db/migrations/"; \
 	install -m 0644 web/dist/index.html web/dist/mark.svg "$$out/web/dist/"; \
 	install -m 0644 web/dist/assets/*.js web/dist/assets/*.css "$$out/web/dist/assets/"; \
+	install -m 0644 web/dist/assets/acm-luogu-*.zip "$$out/web/dist/assets/"; \
 	install -m 0644 deploy/acm-manager.env.example deploy/acm-manager.service "$$out/deploy/"; \
 	install -m 0644 api/openapi.yaml "$$out/api/"; \
 	install -m 0644 deploy/INSTALL.md "$$out/README.md"; \

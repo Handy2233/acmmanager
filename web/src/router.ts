@@ -34,6 +34,11 @@ export const router = createRouter({
       ],
     },
     { path: '/accounts', redirect: '/settings/accounts' },
+    {
+      path: '/settings/accounts/luogu-extension', name: 'luogu-extension',
+      component: () => import('./features/accounts/ExtensionGuide.vue'),
+      meta: { roles: ['coach', 'member'], title: '洛谷插件侧载教程', menuOnly: true },
+    },
     { path: '/operations', component: () => import('./features/operations/SyncStatusPage.vue'), meta: { roles: ['coach','admin'], title: '采集状态' } },
     { path: '/collectors', component: () => import('./features/operations/CollectorsPage.vue'), meta: { roles:['member','coach','admin'], title:'采集授权', collectors:true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },

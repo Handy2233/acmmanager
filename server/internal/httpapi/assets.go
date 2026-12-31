@@ -15,6 +15,7 @@ import (
 )
 
 var assetPath = regexp.MustCompile(`(?:src|href)=["']/((?:assets/[^"'?]+|mark\.svg))["']`)
+var extensionZip = regexp.MustCompile(`^assets/acm-luogu-[0-9]+(\.[0-9]+){1,3}\.zip$`)
 
 func frontend(cfg Config) (http.Handler, error) {
 	files := os.DirFS(cfg.WebDir)
@@ -51,9 +52,12 @@ func frontend(cfg Config) (http.Handler, error) {
 		switch path.Ext(name) {
 		case ".js", ".css", ".woff2", ".woff", ".svg", ".png", ".webp", ".jpg", ".ico":
 			return load(name)
-		default:
-			return nil
+		case ".zip":
+			if extensionZip.MatchString(name) {
+				return load(name)
+			}
 		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -91,7 +95,10 @@ func frontend(cfg Config) (http.Handler, error) {
 			http.NotFound(w, r)
 			return
 		}
-		if strings.HasPrefix(name, "assets/") {
+		if extensionZip.MatchString(name) {
+			w.Header().Set("Content-Type", "application/zip")
+			w.Header().Set("Content-Disposition", `attachment; filename="`+path.Base(name)+`"`)
+		} else if strings.HasPrefix(name, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
