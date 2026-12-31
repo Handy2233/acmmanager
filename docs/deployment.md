@@ -216,7 +216,7 @@ docker compose -f compose.yaml run --rm --no-deps -T \
 
 ## 可选浏览器插件
 
-参见[独立打包及配对](../extension/README.md)。公网校队工作台须使用 HTTPS。插件 1.1.1 起也可连接可信局域网中的私有 IPv4 HTTP 地址。HTTP 传输未加密，应确保只允许可信网段访问。代理要转发设备的 Authorization 头，勿记录敏感请求和响应。配对和上传分别使用 `/api/v1/passive/luogu/pair` 和 `/api/v1/passive/luogu/events`，无需启用通配 CORS。插件 1.1.0 起可在「服务器设置」中更换源站地址，手动连接测试使用 `GET /healthz`。工作台管理设备仍使用同源会话和 CSRF 检查。
+工作台构建时使用 GNU Make 和 Python 3 从插件源码生成通用 ZIP，Docker 构建阶段已包含相应依赖。队员在「账号设置 → 平台账号」中下载或单独查看安装教程。下载包只含公开插件文件，不含账号、配对信息或当前部署地址。请随网页完整发布 `web/dist/assets/` 下的 ZIP。参见[独立打包及配对](../extension/README.md)。公网校队工作台须使用 HTTPS。插件 1.1.1 起也可连接可信局域网中的私有 IPv4 HTTP 地址。HTTP 传输未加密，应确保只允许可信网段访问。代理要转发设备的 Authorization 头，勿记录敏感请求和响应。配对和上传分别使用 `/api/v1/passive/luogu/pair` 和 `/api/v1/passive/luogu/events`，无需启用通配 CORS。插件 1.1.0 起可在「服务器设置」中更换源站地址，手动连接测试使用 `GET /healthz`。工作台管理设备仍使用同源会话和 CSRF 检查。
 
 迁移 011 增加设备身份和独立上报表，不自动配对已有成员。恢复备份时旧授权可能已撤销，建议恢复到隔离环境后撤销旧设备身份，再恢复服务并重新配对。
 

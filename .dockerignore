@@ -7,6 +7,11 @@
 !db/schema.sql
 !db/metrics.sql
 !db/migrations/*.sql
+!extension/Makefile
+!extension/src/manifest.json
+!extension/src/*.js
+!extension/src/*.css
+!extension/src/*.html
 !web/package.json
 !web/package-lock.json
 !web/tsconfig.json

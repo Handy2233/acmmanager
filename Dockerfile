@@ -1,10 +1,12 @@
 FROM node:24-bookworm-slim AS web
+RUN apt-get update && apt-get install -y --no-install-recommends make python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/index.html web/vite.config.ts web/tsconfig.json ./
 COPY web/public/ public/
 COPY web/src/ src/
+COPY extension/ /src/extension/
 RUN npm run build
 
 FROM golang:1.26-bookworm AS backend

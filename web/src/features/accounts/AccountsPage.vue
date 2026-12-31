@@ -14,6 +14,8 @@ import SyncButton from './SyncButton.vue'
 import PracticeDetails from './PracticeDetails.vue'
 import LuoguDevice from './LuoguDevice.vue'
 import PracticeImport from './PracticeImport.vue'
+import ExtensionDownload from './ExtensionDownload.vue'
+import { luoguExtension } from './extension'
 
 const route = useRoute()
 const router = useRouter()
@@ -116,6 +118,19 @@ function save() {
     </div>
   </div>
   <div v-if="!route.query.practice" class="stack">
+    <section class="card row between extension">
+      <div class="extension-info">
+        <PlatformBadge platform="luogu" />
+        <div>
+          <h3 class="row">洛谷训练记录插件 <span class="tag">v{{ luoguExtension.version }}</span></h3>
+          <p class="hint">配对后记录本人新提交和评测结果。支持电脑端 Chrome 和 Edge。</p>
+        </div>
+      </div>
+      <div class="row">
+        <RouterLink class="button" :to="{name:'luogu-extension',query:route.query}">侧载教程</RouterLink>
+        <ExtensionDownload @started="router.push({name:'luogu-extension',query:route.query})" />
+      </div>
+    </section>
     <div class="card">
       <div class="card-head">
         <div class="tabs">
@@ -216,8 +231,15 @@ function save() {
 
 <style scoped>
 .account-heading { margin-bottom: 14px }
+.extension { padding: 16px var(--gutter); gap: 14px }
+.extension-info { display: flex; align-items: center; gap: 13px; min-width: 0 }
+.extension-info p { margin-top: 3px }
+.extension-info .mark { width: 38px; height: 38px }
+.extension-info .tag { padding: 2px 7px; font-weight: 500 }
 .filters select, .search { width: 185px; height: 38px; font-size: 13px }
 @media(max-width:560px) {
+  .extension > .row { width: 100% }
+  .extension > .row > :deep(.button) { flex: 1 }
   .filters { width: 100% }
   .filters select, .search { width: 100% }
 }
