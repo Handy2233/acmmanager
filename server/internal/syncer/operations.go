@@ -145,9 +145,7 @@ func (s *Service) syncReport(ctx context.Context) (syncReport, error) {
 		} else {
 			item.DelayedAccounts = 0
 		}
-		if mod.DiscoverContests {
-			item.ContestIntervalSeconds = int64(s.contestInterval / time.Second)
-		}
+		item.ContestIntervalSeconds = int64(s.contestIntervalFor(item.Platform) / time.Second)
 		if calendarFailed {
 			item.CalendarError = "最近一次赛程刷新失败"
 		}

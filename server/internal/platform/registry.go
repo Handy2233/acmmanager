@@ -143,6 +143,11 @@ func (r *Registry) Submissions(ctx context.Context, code, account, cursor string
 	})
 }
 
+func (r *Registry) CanAutoRefreshContests(code string) bool {
+	a := r.modules[code]
+	return a.DiscoverContests != nil && !a.ManualContestRefreshOnly
+}
+
 func (r *Registry) DiscoverContests(ctx context.Context, code string, from, until time.Time) ([]ScheduledContest, error) {
 	a, err := r.lookup(code)
 	if err != nil {

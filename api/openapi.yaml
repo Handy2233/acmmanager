@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ACM 校队训练系统
-  version: 1.3.3
+  version: 1.3.4
   description: |
     除独立设备的配对与上报外，业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
     部署时可通过 `ACM_COOKIE_NAME` 调整。除登录、设备配对和上报外，所有写请求还需附上
@@ -692,6 +692,7 @@ paths:
       summary: 教练或在队组长查看比赛日程的最近刷新状态
       description: |
         只列出有日程发现能力的平台。牛客覆盖周赛、月赛、练习赛和挑战赛，Codeforces 覆盖带 Div. 分区的个人赛，洛谷覆盖官方和个人公开的单人比赛。
+        定时刷新按平台控制，牛客和 Codeforces 默认开启。洛谷默认仅手动刷新，enabled 为 false，intervalSeconds 为 0。
         校队日程与单场赛果分开采集。教练可在比赛的 collection 字段中查看单场榜单进度。
       responses:
         '200':
@@ -710,7 +711,7 @@ paths:
       summary: 教练或在队组长请求刷新指定平台的比赛日程
       description: |
         后台查询近期和即将开始的系列赛。同一平台的在途请求会合并。刷新后一分钟内再次请求可能返回 429。
-        关闭定时刷新后仍可手动请求。通过 GET /contest-feeds 查看进度。
+        关闭定时刷新后仍可手动请求，刷新时也会检查近期符合条件的赛后榜单。通过 GET /contest-feeds 查看进度。
         刷新日程不会直接发布成绩。组长不获得单场同步、成绩确认、点名或报告发布权限。
       parameters:
         - name: platform
@@ -1886,7 +1887,7 @@ components:
         syncSubmissions: { type: boolean, description: 同步有编号和判题结果的逐条个人提交 }
         syncPractice: { type: boolean, description: 仅同步平台展示的个人练习汇总，不推断提交明细 }
         collectorPractice: { type: boolean, description: 支持使用经组长本人授权的会话核对练习汇总 }
-        discoverContests: { type: boolean, description: 该平台支持自动发现比赛日程 }
+        discoverContests: { type: boolean, description: 该平台支持赛程发现，定时刷新状态见 GET /contest-feeds }
         syncStandings: { type: boolean }
         collectorStandings: { type: boolean, description: 平台支持使用经组长本人授权的服务端会话采集赛时榜单 }
         importKinds:

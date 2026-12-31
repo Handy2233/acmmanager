@@ -55,9 +55,9 @@ function interval(seconds: number) {
       <PlatformBadge :platform="f.platform" />
       <div class="grow">
         <strong>{{ name(f.platform) }}</strong>
-        <span class="mini cadence">{{ f.enabled ? '每 ' + interval(f.intervalSeconds) + ' 同步' : '定时同步已关闭' }}</span>
+        <span class="mini cadence">{{ f.enabled ? '每 ' + interval(f.intervalSeconds) + ' 同步' : '仅手动刷新' }}</span>
         <p class="mini" v-if="f.syncedAt">{{ timestamp(f.syncedAt,false) }} 已更新 · {{ f.eventCount }} 场</p>
-        <p class="mini" v-else>{{ f.checkedAt ? '最近检查 ' + timestamp(f.checkedAt,false) : '等待首次更新' }}</p>
+        <p class="mini" v-else>{{ f.checkedAt ? '最近检查 ' + timestamp(f.checkedAt,false) : '尚未更新' }}</p>
         <p class="mini amber" v-if="f.error">{{ f.error }}</p>
       </div>
       <button class="text-button" :disabled="busy || loading || f.refreshing"

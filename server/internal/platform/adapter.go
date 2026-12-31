@@ -27,7 +27,10 @@ type Adapter struct {
 	// The schedule covers contests starting in [from, until). It contains
 	// only public event metadata, never standings or account information.
 	DiscoverContests func(ctx context.Context, from, until time.Time) ([]ScheduledContest, error)
-	FetchStandings   func(ctx context.Context, contest string) (Standings, error)
+	// ManualContestRefreshOnly opts out of periodic calendars and standings
+	// without removing manual capabilities or affecting account sync.
+	ManualContestRefreshOnly bool
+	FetchStandings           func(ctx context.Context, contest string) (Standings, error)
 	// Optional authenticated view. Access is scoped to a single request
 	// from a verified, consenting leader; never copy it into job payloads.
 	FetchStandingsAs func(ctx context.Context, contest string, access Access) (Standings, error)

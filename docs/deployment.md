@@ -120,6 +120,7 @@ location / {
 | `ACM_NOWCODER` | `true` | 设为 `false` 关闭牛客远程日程和榜单访问 |
 | `ACM_COLLECTOR_DIR` | 空 | 可选。Linux 上供组长授权使用的容器内独立目录。设置路径即可，禁止填入会话内容 |
 | `ACM_LUOGU` | `true` | 设为 `false` 关闭洛谷赛历、榜单与主页练习汇总的远程读取，保留账号和明细导入 |
+| `ACM_LUOGU_AUTO_CONTESTS` | `false` | 洛谷比赛默认仅手动刷新。设为 `true` 后，须同时启用 `ACM_LUOGU` 且 `ACM_CONTEST_INTERVAL` 非零才会定时读取赛程和近期终榜。此开关不影响练习汇总与插件上报 |
 | `ACM_CODEFORCES` | `true` | 设为 `false` 关闭 Codeforces 远程日程、榜单和个人提交访问 |
 
 两个周期都接受 Go 时长，如 `30m` 或 `1h`。非零值最短为 `1m`。如只想保留自动赛程和赛果匹配，可保持 `ACM_CONTEST_INTERVAL=30m` 并设置 `ACM_SYNC_INTERVAL=0s`。关闭单个平台远程能力会隐藏其赛程刷新入口，保留已有数据、账号绑定和文件导入。修改运行配置后执行以下命令。

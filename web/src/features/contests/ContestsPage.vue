@@ -70,8 +70,8 @@ function created(id: string) {
   <Feedback v-if="!data" :loading="loading" :error="error" @retry="reload" />
   <div v-else class="stack">
     <section v-if="sources" class="card pad">
-      <div class="row heading"><CalendarSync class="green" /><h2>自动赛程</h2></div>
-      <p class="hint">{{ sources }}自动同步。{{ isCoach ? '赛后按已核验账号匹配成绩，可单独设置应到名单。' : '只有教练指定的比赛需要点名，个人成绩在终榜确认后可见。' }}</p>
+      <div class="row heading"><CalendarSync class="green" /><h2>平台赛程</h2></div>
+      <p class="hint">支持同步{{ sources }}。{{ isCoach ? '赛后按已核验账号匹配成绩，可单独设置应到名单。' : '只有教练指定的比赛需要点名，个人成绩在终榜确认后可见。' }}</p>
       <ContestFeeds v-if="isCoach" :platforms="data.platforms" @updated="reload" />
     </section>
     <p v-if="members.error.value" class="notice error row between">
