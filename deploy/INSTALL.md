@@ -8,7 +8,7 @@ AMD64 主机使用下列文件名。ARM64 主机请使用对应架构的文件�
 
 ```bash
 set -euo pipefail
-release=acm-manager-1.3.5-linux-amd64
+release=acm-manager-1.3.6-linux-amd64
 sha256sum -c "$release.tar.gz.sha256"
 sudo install -d -m 0755 /opt/acm-manager
 sudo test ! -e "/opt/acm-manager/$release"

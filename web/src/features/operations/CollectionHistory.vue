@@ -18,7 +18,7 @@ const rows = computed(() => props.recent.filter(r => !attention.value || r.statu
       <h2>多来源榜单记录<span class="badge">{{ rows.length }}</span></h2>
       <label v-if="recent.length" class="row hint"><input type="checkbox" v-model="attention">只看异常</label>
     </div>
-    <p class="pad-bottom hint">平台版本时间来自榜单本身，系统采集时间记录服务端读取榜单的时刻。均为北京时间。冲突数只统计未能解决的分歧，多数一致的记录也会列入异常供复核。</p>
+    <p class="pad-bottom hint">每场比赛只显示最新一次采集结果，按系统采集时间倒序列出最近 30 场。时间均为北京时间。冲突数只统计未解决的分歧，多数一致的结果也会列入异常供复核。</p>
     <Feedback v-if="!rows.length" :empty="attention ? '近期没有异常记录。' : '尚无多来源榜单采集记录。'" />
     <div v-else class="table-scroll">
       <table class="responsive">
@@ -27,7 +27,7 @@ const rows = computed(() => props.recent.filter(r => !attention.value || r.statu
           <th>平台版本时间</th><th>系统采集时间</th><th v-if="isCoach" class="right">复核</th>
         </tr></thead>
         <tbody>
-          <tr v-for="(r,i) in rows" :key="r.contestId + '/' + r.observedAt + '/' + i">
+          <tr v-for="r in rows" :key="r.contestId">
             <td><div class="event"><PlatformBadge :platform="r.platform" /><strong>{{ r.title }}</strong></div></td>
             <td data-title="采集结果">
               <div class="state"><span class="tag" :class="outcomes[r.status]?.tone">{{ outcomes[r.status]?.label ?? '待核' }}</span>
