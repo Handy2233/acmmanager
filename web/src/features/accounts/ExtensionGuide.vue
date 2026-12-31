@@ -6,11 +6,10 @@ import { isCoach } from '../../api/client'
 import PlatformBadge from '../../components/PlatformBadge.vue'
 import ExtensionDownload from './ExtensionDownload.vue'
 import GuideAddress from './GuideAddress.vue'
-import { luoguExtension } from './extension'
+import { defaultServer, luoguExtension } from './extension'
 
 const route = useRoute()
 const back = computed(() => ({ path: '/settings/accounts', query: route.query }))
-const server = window.location.origin
 const browsers = {
   Chrome: {
     address: 'chrome://extensions/',
@@ -60,10 +59,14 @@ const browser = computed(() => browsers[choice.value])
           </p>
         </li>
         <li>
-          <h2>连接校队服务器</h2>
-          <p>从浏览器的扩展菜单打开「ACM Manager · 洛谷训练记录」，进入「服务器设置」。填入当前工作台地址，核对后保存并允许访问该地址，再点击「测试当前连接」。</p>
-          <GuideAddress label="校队服务器地址" :address="server" />
-          <p v-if="server.startsWith('http:')" class="mini">当前为 HTTP 连接，仅在可信的本机或私有局域网使用。公网服务器请使用 HTTPS。</p>
+          <h2>核对校队服务器</h2>
+          <template v-if="defaultServer">
+            <p>从浏览器扩展菜单打开「ACM Manager · 洛谷训练记录」。首次安装会自动使用下载时的工作台地址，核对无误后可直接配对。</p>
+            <GuideAddress label="默认校队服务器地址" :address="defaultServer.origin" />
+          </template>
+          <p v-else class="amber">当前地址不受插件支持。请在插件的「服务器设置」中填写校队提供的 HTTPS 地址或可信局域网的私有 IPv4 地址。</p>
+          <p>升级会沿用已保存的地址。需要切换时，进入「服务器设置」，点击「填入默认地址」或输入新地址，再点击「保存并切换」并允许访问。可用「测试当前连接」检查服务。</p>
+          <p v-if="defaultServer?.origin.startsWith('http:')" class="mini">当前为 HTTP 连接，仅在可信的本机或私有局域网使用。公网服务器请使用 HTTPS。</p>
         </li>
         <li>
           <h2>配对本人的洛谷账号</h2>

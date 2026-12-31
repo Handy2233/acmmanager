@@ -2,7 +2,7 @@
 import { onScopeDispose, ref } from 'vue'
 import { Download } from '@lucide/vue'
 import { notify } from '../../shared/state'
-import { luoguExtension as extension } from './extension'
+import { luoguExtension as extension, prepareExtension } from './extension'
 
 const emit = defineEmits<{ started: [] }>()
 const busy = ref(false)
@@ -28,7 +28,8 @@ async function download() {
     if (bytes.length !== extension.size || bytes[0] !== 0x50 || bytes[1] !== 0x4b ||
         bytes[2] !== 3 || bytes[3] !== 4) throw new Error()
     if (active !== controller) return
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
+    const archive = Uint8Array.from(prepareExtension(bytes))
+    const url = URL.createObjectURL(new Blob([archive], { type: 'application/zip' }))
     const link = document.createElement('a')
     link.href = url
     link.download = extension.filename

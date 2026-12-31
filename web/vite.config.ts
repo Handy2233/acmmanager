@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -11,11 +12,22 @@ const archive = execFileSync('make', ['-s', '--no-print-directory', 'web-zip'], 
 const filename = `acm-luogu-${manifest.version}.zip`
 const fileName = 'assets/' + filename
 const download = { filename, url: '/' + fileName, version: manifest.version, size: archive.length }
+const serverRules = fileURLToPath(new URL('../extension/src/server.js', import.meta.url))
 
 export default defineConfig({
   define: { __LUOGU_EXTENSION__: JSON.stringify(download) },
   plugins: [vue(), {
     name: 'luogu-download',
+    // Expose the extension's own origin validator as a build-time module.
+    // Its classic script remains usable by the standalone MV3 worker.
+    resolveId(id) {
+      if (id === 'virtual:luogu-server') return '\0' + id
+    },
+    load(id) {
+      if (id !== '\0virtual:luogu-server') return
+      this.addWatchFile(serverRules)
+      return readFileSync(serverRules, 'utf8') + '\nexport const parse = TeamServer.parse;'
+    },
     generateBundle() {
       this.emitFile({ type: 'asset', fileName, source: archive })
     },
