@@ -99,7 +99,7 @@ func (c *Client) request(ctx context.Context, path string, limit int64, auth ses
 	if response.StatusCode >= 500 {
 		return nil, unavailable
 	}
-	if response.StatusCode == http.StatusUnauthorized && auth.expectedUID != 0 {
+	if response.StatusCode == http.StatusUnauthorized && len(auth.cookies) > 0 {
 		return nil, expired
 	}
 	if response.StatusCode != 200 {
@@ -120,6 +120,8 @@ type eventInfo struct {
 	StartTime, EndTime         int64
 	Name                       string
 	IsFinished, RankingVisible bool
+	SettingInfo                struct{ RankLimit int }
+	viewerID                   int64
 }
 
 func (c *Client) event(ctx context.Context, id string, auth session) (eventInfo, error) {
@@ -131,30 +133,33 @@ func (c *Client) event(ctx context.Context, id string, auth session) (eventInfo,
 	if err != nil {
 		return event, err
 	}
+	defer clear(html)
 	match := pageData.FindIndex(html)
 	if match == nil {
 		return event, denied
 	}
 	if err = json.NewDecoder(bytes.NewReader(html[match[1]:])).Decode(&event); err != nil ||
 		strconv.FormatInt(event.ContestID, 10) != id || event.Name == "" || utf8.RuneCountInString(event.Name) > 160 ||
-		event.StartTime <= 0 || event.EndTime <= event.StartTime {
+		event.StartTime <= 0 || event.EndTime <= event.StartTime || event.SettingInfo.RankLimit < 0 {
 		return event, invalid
 	}
-	return event, nil
+	event.viewerID, err = auth.viewer(html[:match[0]])
+	return event, err
 }
 
-func (c *Client) page(ctx context.Context, id string, n int, auth session) (ranking, error) {
+func (c *Client) page(ctx context.Context, id string, n int, auth session, event eventInfo) (ranking, error) {
 	// ALL includes both official and starred contestants. The contest-time flag
 	// excludes later practice, which can otherwise look like participation.
 	args := url.Values{"id": {id}, "rankScope": {"ALL"}, "onlyContestRank": {"true"}}
+	// limit caps the ranked population, not the size of an individual page.
+	// Respect the contest's own cap and keep unfiltered public reads small.
+	limit := event.SettingInfo.RankLimit
 	if c.school != "" {
-		// Use the site's school search. A positive limit can restrict the
-		// population before the search, hiding schools outside the first page.
 		args.Set("searchUserName", c.school)
-		args.Set("limit", "0")
-	} else {
-		args.Set("limit", strconv.Itoa(pageSize))
+	} else if event.viewerID == 0 && (limit == 0 || limit > pageSize) {
+		limit = pageSize
 	}
+	args.Set("limit", strconv.Itoa(limit))
 	if n > 1 || c.school == "" {
 		args.Set("page", strconv.Itoa(n))
 	}
@@ -162,6 +167,7 @@ func (c *Client) page(ctx context.Context, id string, n int, auth session) (rank
 	if err != nil {
 		return ranking{}, err
 	}
+	defer clear(data)
 	var envelope struct {
 		Code *int
 		Data *ranking
@@ -177,17 +183,28 @@ func (c *Client) page(ctx context.Context, id string, n int, auth session) (rank
 	}
 	d := envelope.Data
 	i := d.BasicInfo
-	if err := auth.check(i.BasicUID); err != nil {
-		return ranking{}, err
-	}
 	if !d.IsContestFinished || !i.OnlyContestRankApplied || (i.OnlyContestRank != nil && !*i.OnlyContestRank) || i.PostContestRankEnabled || i.PostContestAppendEnabled {
 		return ranking{}, pending
 	}
-	if strconv.FormatInt(i.ContestID, 10) != id || i.RankScope != "ALL" || i.PageCurrent != n ||
+	if i.ContestID != event.ContestID || i.RankScope != "ALL" || i.PageCurrent != n || i.SearchUserName != c.school ||
 		i.PageSize != pageSize || i.PageCount < 0 || i.RankCount < 0 || i.PageCount != (i.RankCount+pageSize-1)/pageSize ||
 		d.RankData == nil || len(d.ProblemData) == 0 || len(d.ProblemData) > 200 ||
 		len(d.RankData) != min(pageSize, i.RankCount-(n-1)*pageSize) {
 		return ranking{}, invalid
+	}
+	// The ranking response cannot attest to the viewer. Bracket each page
+	// with the same session and verify the event is still visible and stable.
+	if event.viewerID != 0 {
+		after, err := c.event(ctx, id, auth)
+		if err != nil {
+			return ranking{}, err
+		}
+		if after.viewerID != event.viewerID {
+			return ranking{}, mismatch
+		}
+		if after != event {
+			return ranking{}, invalid
+		}
 	}
 	return *d, nil
 }
