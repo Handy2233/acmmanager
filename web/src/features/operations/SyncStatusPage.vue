@@ -58,7 +58,7 @@ function state(p: PlatformStatus) {
   if (!p.canDiscover && !p.canSyncAccounts && !p.canSyncStandings) return '人工核验'
   if (p.running) return '采集中'
   if (!p.accountIntervalSeconds && !p.contestIntervalSeconds) return '手动触发'
-  if (p.canDiscover && !p.lastCalendarSuccess) return '等待首次刷新'
+  if (p.contestIntervalSeconds > 0 && !p.lastCalendarSuccess) return '等待首次刷新'
   return '定时采集'
 }
 function actionHint(p: PlatformStatus) {

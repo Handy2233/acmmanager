@@ -24,6 +24,14 @@ func (s *Service) SetContestInterval(interval time.Duration) {
 	s.contestInterval = max(interval, 0)
 }
 
+// Use the same effective interval for job claims and both status endpoints.
+func (s *Service) contestIntervalFor(code string) time.Duration {
+	if !s.registry.CanAutoRefreshContests(code) {
+		return 0
+	}
+	return s.contestInterval
+}
+
 type feedInfo struct {
 	Platform        string     `json:"platform"`
 	Enabled         bool       `json:"enabled"`
@@ -41,7 +49,8 @@ func (s *Service) feeds(w http.ResponseWriter, r *http.Request) {
 		if !info.DiscoverContests {
 			continue
 		}
-		item := feedInfo{Platform: info.Code, Enabled: s.contestInterval > 0, IntervalSeconds: int64(s.contestInterval / time.Second)}
+		interval := s.contestIntervalFor(info.Code)
+		item := feedInfo{Platform: info.Code, Enabled: interval > 0, IntervalSeconds: int64(interval / time.Second)}
 		err := s.db.QueryRow(r.Context(), `SELECT checked_at,synced_at,event_count,last_error,
           requested_at IS NOT NULL OR coalesce(lease_until>now(),false)
           FROM contest_feed WHERE platform=$1`, info.Code).Scan(
@@ -119,7 +128,7 @@ func (s *Service) feedLoop(ctx context.Context, info platform.Info) {
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("schedule refresh failed", "platform", info.Code)
 		}
-		if info.SyncStandings && (s.contestInterval > 0 || claimed) && ctx.Err() == nil {
+		if info.SyncStandings && (s.contestIntervalFor(info.Code) > 0 || claimed) && ctx.Err() == nil {
 			if err := s.refreshBoards(ctx, info.Code); err != nil && ctx.Err() == nil {
 				slog.Warn("standings refresh failed", "platform", info.Code)
 			}
@@ -146,7 +155,7 @@ func (s *Service) refreshCalendar(parent context.Context, code string) (bool, er
         WHERE (f.lease_until IS NULL OR f.lease_until<=now()) AND (
             f.requested_at IS NOT NULL OR ($2>0 AND (f.lease_until IS NOT NULL OR
                 f.checked_at IS NULL OR f.checked_at<=now()-$2*interval '1 second')))
-        RETURNING checked_at,lease_until`, code, s.contestInterval.Seconds()).Scan(&checked, &lease)
+        RETURNING checked_at,lease_until`, code, s.contestIntervalFor(code).Seconds()).Scan(&checked, &lease)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

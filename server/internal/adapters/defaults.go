@@ -21,6 +21,7 @@ type Config struct {
 	Codeforces                          bool
 	Nowcoder                            bool
 	Luogu                               bool
+	LuoguAutoContests                   bool
 	NowcoderSchool, NowcoderSessionFile string
 }
 
@@ -40,6 +41,7 @@ func Modules(config Config) []platform.Adapter {
 	if config.Luogu {
 		client := luogu.New()
 		lg.DiscoverContests = client.DiscoverContests
+		lg.ManualContestRefreshOnly = !config.LuoguAutoContests
 		lg.DescribeContest = client.Describe
 		lg.FetchStandings = client.Standings
 		lg.FetchStandingsAs = client.StandingsAs
