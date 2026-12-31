@@ -1,11 +1,13 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import type { Role } from './api/types'
+import PasswordForm from './features/session/PasswordForm.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
     roles?: Role[]
     title?: string
     collectors?: boolean
+    menuOnly?: boolean
   }
 }
 
@@ -22,7 +24,16 @@ export const router = createRouter({
     { path: '/reports', component: () => import('./features/reports/ReportsPage.vue'), meta: { roles: ['coach', 'member'], title: '训练档案' } },
     { path: '/reports/:id(\\d+)', component: () => import('./features/reports/ReportDetailsPage.vue'), meta: { roles: ['coach', 'member'] } },
     { path: '/members', component: () => import('./features/members/MembersPage.vue'), meta: { roles: ['coach', 'admin'], title: '成员管理' } },
-    { path: '/accounts', component: () => import('./features/accounts/AccountsPage.vue'), meta: { roles: ['coach', 'member'], title: '平台账号' } },
+    {
+      path: '/settings', component: () => import('./features/settings/AccountSettings.vue'),
+      meta: { roles: ['coach', 'member', 'admin'], title: '账号设置', menuOnly: true },
+      children: [
+        { path: '', component: () => import('./features/settings/QQSettings.vue') },
+        { path: 'accounts', name: 'settings-accounts', component: () => import('./features/accounts/AccountsPage.vue'), meta: { roles: ['coach', 'member'] } },
+        { path: 'password', name: 'settings-password', component: PasswordForm },
+      ],
+    },
+    { path: '/accounts', redirect: '/settings/accounts' },
     { path: '/operations', component: () => import('./features/operations/SyncStatusPage.vue'), meta: { roles: ['coach','admin'], title: '采集状态' } },
     { path: '/collectors', component: () => import('./features/operations/CollectorsPage.vue'), meta: { roles:['member','coach','admin'], title:'采集授权', collectors:true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },

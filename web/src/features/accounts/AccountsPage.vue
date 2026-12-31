@@ -51,7 +51,7 @@ const canAnalyze = (a: Account) => a.verified && (a.platform === 'luogu' || a.pl
 const detail = computed(() => all.value.find(a => a.id === route.query.practice && canAnalyze(a)))
 function viewPractice(id?: string) {
   importing.value = false
-  void router.push({path:'/accounts',query:{...route.query,practice:id}})
+  void router.push({path:'/settings/accounts',query:{...route.query,practice:id}})
 }
 const filtered = computed(() => all.value.filter(a =>
   (!member.value || a.memberId === member.value) &&
@@ -106,8 +106,8 @@ function save() {
       <button class="text-button" @click="viewPractice()">返回平台账号</button>
     </Feedback>
   </template>
-  <div v-else class="page-head">
-    <h1>平台账号</h1>
+  <div v-else class="row between account-heading">
+    <h2>{{ isCoach ? '队员平台账号' : '我的平台账号' }}</h2>
     <div class="row">
       <RouterLink v-if="isCoach" class="button" to="/operations"><Activity />采集状态</RouterLink>
       <RouterLink v-if="isLeader" class="button" to="/collectors"><ShieldCheck />采集授权</RouterLink>
@@ -215,6 +215,7 @@ function save() {
 </template>
 
 <style scoped>
+.account-heading { margin-bottom: 14px }
 .filters select, .search { width: 185px; height: 38px; font-size: 13px }
 @media(max-width:560px) {
   .filters { width: 100% }

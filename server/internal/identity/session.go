@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"acmmanager/server/internal/adapters/qqavatar"
 	"acmmanager/server/internal/httpx"
 	"acmmanager/server/internal/platform"
 	"github.com/jackc/pgx/v5"
@@ -31,6 +32,7 @@ type service struct {
 	hashSlots  chan struct{}
 	mu         sync.Mutex
 	attempts   map[string]counter
+	avatars    *qqavatar.Client
 }
 
 type counter struct {
@@ -49,10 +51,14 @@ func Routes(pool *pgxpool.Pool, registry *platform.Registry, secure bool, cookie
 	if cookieName == "" {
 		cookieName = DefaultCookieName
 	}
-	s := &service{pool: pool, registry: registry, secure: secure, cookieName: cookieName, hashSlots: make(chan struct{}, 3), attempts: make(map[string]counter)}
+	s := &service{pool: pool, registry: registry, secure: secure, cookieName: cookieName, hashSlots: make(chan struct{}, 3), attempts: make(map[string]counter), avatars: qqavatar.New()}
 	api.HandleFunc("GET /api/v1/session", s.session)
 	api.HandleFunc("POST /api/v1/logout", s.logout)
 	api.HandleFunc("POST /api/v1/password", s.password)
+	api.HandleFunc("GET /api/v1/me/qq", s.myQQ)
+	api.HandleFunc("PUT /api/v1/me/qq", s.setQQ)
+	api.HandleFunc("DELETE /api/v1/me/qq", s.removeQQ)
+	api.HandleFunc("GET /api/v1/members/{id}/avatar", s.avatar)
 	api.HandleFunc("GET /api/v1/members", s.members)
 	api.HandleFunc("POST /api/v1/members", s.create)
 	api.HandleFunc("PUT /api/v1/members/{id}/leader", s.leader)
@@ -103,10 +109,12 @@ func (s *service) authenticated(next http.Handler) http.Handler {
 		}
 		var v session
 		u := &v.User
-		err = s.pool.QueryRow(r.Context(), `SELECT m.id,m.code,m.display_name,m.role,m.must_change_password,m.is_leader,s.csrf_token
+		err = s.pool.QueryRow(r.Context(), `SELECT m.id,m.code,m.display_name,m.role,m.must_change_password,m.is_leader,s.csrf_token,
+           coalesce(q.avatar_version::text,'')
            FROM app_session s JOIN member m ON m.id=s.member_id
+           LEFT JOIN member_qq q ON q.member_id=m.id
            WHERE s.token_hash=$1 AND s.expires_at>now() AND m.archived_at IS NULL`, tokenHash(cookie.Value)).
-			Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader, &v.CSRF)
+			Scan(&u.ID, &u.Code, &u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader, &v.CSRF, &u.AvatarVersion)
 		if errors.Is(err, pgx.ErrNoRows) {
 			s.cookie(w, "")
 			httpx.Error(w, r, 401, "SESSION_EXPIRED", "登录已过期，请重新登录")
@@ -229,9 +237,10 @@ func (s *service) login(w http.ResponseWriter, r *http.Request) {
 	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// Serialize login with password reset/archive so an old password
 		// cannot mint a new session after revocation.
-		if err := tx.QueryRow(ctx, `SELECT display_name,role,must_change_password,is_leader FROM member
-            WHERE id=$1 AND password_hash=$2 AND archived_at IS NULL FOR UPDATE`, u.ID, hash).
-			Scan(&u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT display_name,role,must_change_password,is_leader,coalesce(q.avatar_version::text,'')
+            FROM member m LEFT JOIN member_qq q ON q.member_id=m.id
+            WHERE m.id=$1 AND password_hash=$2 AND archived_at IS NULL FOR UPDATE OF m`, u.ID, hash).
+			Scan(&u.DisplayName, &u.Role, &u.MustChangePassword, &u.IsLeader, &u.AvatarVersion); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE expires_at<=now()"); err != nil {

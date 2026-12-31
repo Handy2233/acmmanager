@@ -26,6 +26,7 @@ type User struct {
 	Archived           bool   `json:"archived"`
 	MustChangePassword bool   `json:"mustChangePassword"`
 	IsLeader           bool   `json:"isLeader"`
+	AvatarVersion      string `json:"avatarVersion,omitempty"`
 }
 
 type actorKey struct{}

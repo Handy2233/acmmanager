@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ACM 校队训练系统
-  version: 1.3.6
+  version: 1.4.0
   description: |
     除独立设备的配对与上报外，业务接口均为同源请求。登录后携带服务端设置的会话 Cookie，默认名称为 `acm_session`，
     部署时可通过 `ACM_COOKIE_NAME` 调整。除登录、设备配对和上报外，所有写请求还需附上
@@ -26,6 +26,7 @@ security:
 tags:
   - name: 运行状态
   - name: 会话
+  - name: 账号设置
   - name: 名册
   - name: 平台与同步
   - name: 训练赛
@@ -123,6 +124,79 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '401': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+  /me/qq:
+    get:
+      operationId: getMyQQ
+      tags: [账号设置]
+      summary: 查询本人填写的 QQ 号和本地头像版本
+      responses:
+        '200':
+          description: 仅本人可读取 QQ 号，未绑定时两项均为空字符串
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QQProfile' }
+        default: { $ref: '#/components/responses/Failure' }
+    put:
+      operationId: setMyQQ
+      tags: [账号设置]
+      summary: 绑定或更换本人 QQ 号，提交相同号码可刷新头像
+      description: |
+        QQ 号仅作为公开头像来源，不验证号码归属，不授予登录或找回密码权限。
+        服务端向腾讯请求头像并保留本地 PNG。若图片获取失败，仍保存号码，同号刷新保留旧图，换号清除旧图。
+      security: [{ session: [], csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [qq]
+              properties:
+                qq: { type: string, pattern: '^[1-9][0-9]{4,10}$' }
+      responses:
+        '200':
+          description: 号码已保存，avatarUpdated 表示本次是否成功获取新头像
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/QQProfile'
+                  - type: object
+                    required: [avatarUpdated]
+                    properties:
+                      avatarUpdated: { type: boolean }
+        '409': { $ref: '#/components/responses/Failure' }
+        '422': { $ref: '#/components/responses/Failure' }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: removeMyQQ
+      tags: [账号设置]
+      summary: 解除本人 QQ 绑定并删除校队保存的头像
+      security: [{ session: [], csrf: [] }]
+      responses:
+        '204': { description: 已解除或原本未绑定 }
+        default: { $ref: '#/components/responses/Failure' }
+  /members/{id}/avatar:
+    get:
+      operationId: getMemberAvatar
+      tags: [账号设置]
+      summary: 本人或有名册查看权限的教练、管理员读取本地头像
+      description: 教练可查看队员头像，管理员可查看全部角色头像。校队接口不向查看者返回 QQ 号或头像来源地址。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: v
+          in: query
+          description: 可选的头像版本，用于头像变化时触发浏览器重新加载
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 经服务端重新编码的 PNG 图片
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Failure' }
         default: { $ref: '#/components/responses/Failure' }
   /password:
     post:
@@ -1671,6 +1745,14 @@ components:
       additionalProperties: false
       properties:
         enabled: { type: boolean, description: true 表示开启，false 表示撤销 }
+    QQProfile:
+      type: object
+      required: [qq, avatarVersion]
+      properties:
+        qq: { type: string, pattern: '^([1-9][0-9]{4,10})?$' }
+        avatarVersion:
+          type: string
+          description: 有图片时为头像版本 UUID，无图片时为空字符串
     Member:
       type: object
       required: [id, code, displayName, role, archived, mustChangePassword, isLeader]
@@ -1682,6 +1764,7 @@ components:
         archived: { type: boolean }
         mustChangePassword: { type: boolean }
         isLeader: { type: boolean, description: 在队队员兼任组长时为 true，role 仍为 member }
+        avatarVersion: { type: string, format: uuid, description: 有头像时提供。用成员 ID 及此版本读取校队头像接口 }
     MemberBatchInput:
       type: object
       additionalProperties: false
